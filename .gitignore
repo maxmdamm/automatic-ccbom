@@ -1,0 +1,16 @@
+.venv/
+.venv-tools/
+__pycache__/
+*.pyc
+data/ccbom.sqlite*
+.DS_Store
+
+# Lizenzierte / abgeleitete Daten (ecoinvent-Lizenz: nicht öffentlich teilen)
+data/factors.sqlite
+# Nutzerdaten und hochgeladene CAD-Dateien
+data/uploads/
+data/*.sqlite-shm
+data/*.sqlite-wal
+*.stp
+*.step
+.claude/
