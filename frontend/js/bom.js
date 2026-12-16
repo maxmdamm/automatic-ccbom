@@ -294,6 +294,7 @@ export async function openPart(id) {
   const el = h('aside', { class: 'drawer', role: 'dialog', 'aria-modal': 'true' });
   let lib = null;
   let cur = null;
+  let lockedBy = null;
   const live = h('div', { class: 'livebar', hidden: true });
   const drawLive = () => {
     const list = others().filter((e) => e.part_id === id);
@@ -321,6 +322,7 @@ export async function openPart(id) {
   const close = (silent) => {
     scrim.remove(); el.remove(); document.removeEventListener('keydown', key); drawer = null;
     window.removeEventListener('ccbom:presence', onPresence); window.removeEventListener('ccbom:changes', onChanges); clearInterval(reloadTimer);
+    if (!lockedBy) api(`/parts/${id}/unlock`, { method: 'POST', quiet: [400, 404, 423] }).catch(() => {});
     if (!silent) setWhere({ view: 'ccbom', where: listWhere, part_id: null, editing: false });
     if (!silent && dirty) reloadPage();
   };
@@ -331,6 +333,7 @@ export async function openPart(id) {
   drawer = { close };
   let dirty = false;
   el.append(h('div', { class: 'empty' }, h('div', { class: 'spin' })));
+  try { await api(`/parts/${id}/lock`, { method: 'POST', quiet: [423] }); } catch (e) { if (e.status === 423) lockedBy = (e.holder || e.message.replace(/ bearbeitet.*$/, '')) || 'Jemand'; }
   const [p, l] = await Promise.all([api(`/parts/${id}`), api(`/projects/${state.pid}/library`)]);
   lib = l;
   render(p);
@@ -360,8 +363,10 @@ export async function openPart(id) {
             const r = await api(`/parts/${p.id}`, { method: 'DELETE' }); dirty = true;
             if (r.pending) render(await api(`/parts/${p.id}`)); else close();
           } }, icon('trash')),
-        h('button', { class: 'iconbtn', onclick: () => close(), 'aria-label': 'Schließen' }, icon('x')))));
+        h('button', { class: 'iconbtn keep', onclick: () => close(), 'aria-label': 'Schließen' }, icon('x')))));
 
+    el.classList.toggle('ro', !!lockedBy);
+    if (lockedBy) el.append(h('div', { class: 'note', style: { margin: '0 20px' } }, h('b', null, `${lockedBy} bearbeitet dieses Part gerade.`), ' Du siehst den aktuellen Stand, kannst aber nichts ändern. Schließe das Fenster und öffne das Part später erneut.'));
     drawLive();
     const body = h('div', { class: 'body' });
     el.append(body);

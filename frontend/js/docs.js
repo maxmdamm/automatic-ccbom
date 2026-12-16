@@ -47,6 +47,7 @@ async function explanation(page) {
     h('h2', null, '5  Methode Carbon Footprint (S 3.6.3)'),
     h('p', null, s.gwp_method),
     h('p', null, `Datenbasis: ${d.meta.ecoinvent || 'ecoinvent 3.9.1'}. Ersatz: ${d.meta.idemat || 'Idemat 2025'}. Strom: ${n(s.grid_factor, 3)} kg CO2e/kWh (${s.grid_factor_name}). LKW: ${n(s.transport_factor, 3)} kg CO2e/tkm (${s.transport_factor_name}). Transporter: ${n(s.van_factor, 3)} kg CO2e/tkm.`),
+    isoSection(),
     h('h2', null, '6  Materialien'),
     h('table', { class: 't' }, h('thead', null, h('tr', null, h('th', null, 'Material'), h('th', { class: 'num' }, 'EUR/kg'), h('th', { class: 'num' }, 'kg CO2e/kg'), h('th', null, 'Quelle / Datensatz'))),
       h('tbody', null, mats.map((m) => h('tr', null, h('td', null, m.name), h('td', { class: 'num' }, n(m.price_per_kg)), h('td', { class: 'num' }, kg(m.factor, 3)),
@@ -169,4 +170,28 @@ async function qrLabels(page) {
     else code.append(h('div', { class: 'mono', style: { fontSize: '9px', wordBreak: 'break-all' } }, url));
   }
   page.append(asms.length ? sheet : h('div', { class: 'card empty' }, h('h3', null, 'Keine Baugruppen in den Pflicht-Systemen')));
+}
+
+
+// 5a  Einordnung nach ISO 14040/14044. Oberste Ebene = Regelwerk der Formula Student (S 3.4.22–3.4.25, S 3.6.3);
+// die ISO-Begriffe stehen darunter und verweisen auf die Regel, die sie erfüllen. "Annahme" = unsere Auslegung, nicht Wortlaut der Regel.
+function isoSection() {
+  const rows = [
+    ['S 3.4.22 Cradle-to-Gate: von der Rohstoffgewinnung bis zum fertigen Teil am Werkstor', 'Systemgrenze (ISO 14044, 4.2.3.3)', 'Alles von der Rohstoffgewinnung über Material, Fertigung und Transporte bis zum fertigen Part. Nutzung, Entsorgung und Entwicklungsaufwand (R&D) liegen außerhalb.', 'Regel'],
+    ['S 3.4.22–3.4.25 Ein Part des Fahrzeugs wird bewertet', 'Funktionelle Einheit und Referenzfluss (ISO 14044, 4.2.3.2)', 'Ein Part in der Stückzahl, die im Fahrzeug verbaut ist. Alle Ergebnisse beziehen sich darauf, nicht auf Kilometer oder Lebensdauer.', 'Annahme'],
+    ['S 3.4.22–3.4.25 Sachbilanz je Part: Material, Prozesse, Transport', 'Sachbilanz, Life Cycle Inventory (ISO 14044, 4.3)', 'Je Part werden Masse, Material, Fertigungszeiten, Maschinenleistung und Transportweg erfasst und mit Datensätzen verknüpft. Die Erfassung steht in den Subparts des CCBOM.', 'Regel'],
+    ['S 3.6.3 Angabe der Faktoren und der Methode', 'Datenquellen und Datenqualität (ISO 14044, 4.2.3.6)', 'Hauptquelle ist ecoinvent 3.9.1, Ersatz ist Idemat 2025, nur wenn ecoinvent nichts Passendes hat. Jeder verwendete Datensatz steht in Abschnitt 7. Strom: Mix Deutschland. Die Datenqualität wurde nicht gesondert bewertet.', 'Annahme'],
+    ['S 3.6.3 Angabe der Methode für CO2e', 'Wirkungsabschätzung (ISO 14044, 4.4): Wirkungskategorie Klimawandel, Indikator GWP100 in kg CO2e', 'Alle Klimagase werden mit IPCC 2021 (AR6) GWP100 in CO2-Äquivalente umgerechnet. Biogenes CO2 zählt als null. Andere Wirkungen wie Wasser, Versauerung oder Ressourcen werden nicht betrachtet.', 'Regel'],
+    ['S 3.4.11 Bought Parts ohne CO2e, nur Fastener', 'Abschneidekriterium (ISO 14044, 4.2.3.3.3)', 'Zugekaufte Fertigteile werden vom Regelwerk ausgenommen. Das ist ein Abschneiden nach Regel, nicht nach Massen- oder Wirkungsanteil. Nicht zu verwechseln mit dem Systemmodell "cut-off" von ecoinvent.', 'Regel'],
+    ['S 3.6.3 Angabe der Faktoren', 'Allokation (ISO 14044, 4.3.4)', 'Wenn ein Prozess mehrere Produkte liefert, teilt ecoinvent nach dem Systemmodell "cut-off" zu. Wir rechnen keine eigene Allokation, wir übernehmen die Datensätze unverändert.', 'Annahme'],
+    ['S 3.6.3 Erklärung des Ergebnisses', 'Auswertung, Interpretation (ISO 14044, 4.5) und Unsicherheit', 'Wir weisen Ergebnisse je Part und System aus. Unsicherheiten und Sensitivitäten sind nicht berechnet. Große Werte sollten mit dem Datensatz in Abschnitt 7 nachvollzogen werden.', 'Annahme'],
+    ['S 3.5 und S 3.6 Veröffentlichung im Wettbewerb', 'Berichterstattung (ISO 14044, 5) und Kritische Prüfung (ISO 14044, 6)', 'Dieses Dokument ist der Bericht. Eine unabhängige kritische Prüfung ist nicht durchgeführt. ISO verlangt sie für öffentliche Vergleiche zwischen Produkten, hier ist das nicht der Zweck.', 'Annahme'],
+  ];
+  return [
+    h('h2', null, '5a  Einordnung nach ISO 14040 und ISO 14044'),
+    h('p', null, 'Das Regelwerk der Formula Student bestimmt, was wir berechnen und wie wir es darstellen. Zusätzlich ordnen wir die Methode in die Begriffe der Normen ISO 14040 (Grundsätze und Rahmen) und ISO 14044 (Anforderungen) ein. Diese beschreiben eine Ökobilanz (Life Cycle Assessment, LCA) in vier Schritten: Ziel und Untersuchungsrahmen, Sachbilanz, Wirkungsabschätzung, Auswertung. Die linke Spalte nennt die Regel der Formula Student, die rechte, wie wir sie im Sinne der ISO-Begriffe umsetzen.'),
+    h('table', { class: 't' }, h('thead', null, h('tr', null, h('th', null, 'Regel Formula Student'), h('th', null, 'ISO-Begriff'), h('th', null, 'Umsetzung in diesem CCBOM'), h('th', null, 'Status'))),
+      h('tbody', null, rows.map((r) => h('tr', null, h('td', { style: { fontSize: '11.5px' } }, r[0]), h('td', { style: { fontSize: '11.5px' } }, r[1]), h('td', { style: { fontSize: '11.5px' } }, r[2]), h('td', null, h('span', { class: 'tag ' + (r[3] === 'Annahme' ? 'warn' : '') }, r[3])))))),
+    h('p', { class: 'mut', style: { fontSize: '12px' } }, 'Regel: folgt direkt aus dem Regelwerk. Annahme: unsere Auslegung, die das Regelwerk nicht wörtlich vorgibt. Das Regelwerk der Formula Student nennt ISO 14040 und ISO 14044 selbst nicht, die Zuordnung ist unsere Einordnung. Die Normen müssen für eine formale Konformitätsaussage gekauft und im Wortlaut geprüft werden.'),
+  ];
 }

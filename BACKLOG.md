@@ -4,7 +4,7 @@
 
 **Ziel:** Anmeldung mit dem Lions-Racing-Team-Account statt Namensfeld. Das Profilbild aus dem Account erscheint in „Gerade online“, an den Part-Zeilen und im Verlauf.
 
-**Status:** zurückgestellt (21.11.2026), erst Rücksprache mit der IT.
+**Status:** umgesetzt als OIDC-Login (Keycloak), siehe README „Login mit dem Team-Account“. Noch offen: Profilbild aus Keycloak lokal zwischenspeichern, Rollen (nur lesen / bearbeiten).
 
 **Vorher mit der IT klären**
 

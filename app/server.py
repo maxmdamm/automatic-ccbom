@@ -11,7 +11,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFil
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import calc, csvio, db, live, seed
+from . import auth, calc, csvio, db, live, seed
 from .db import Tx, jload, now, one, rows
 
 FRONT = os.path.join(db.ROOT, "frontend")
@@ -22,6 +22,8 @@ app.include_router(live.router)
 
 def who(req: Request):
     from urllib.parse import unquote
+    if auth.ENABLED:  # identity comes from the login, never from a client header
+        return (auth.name_of(req) or "unbekannt")[:60]
     return unquote(req.headers.get("x-user") or "").strip()[:60] or "unbekannt"
 
 
@@ -1251,7 +1253,7 @@ def changelog(pid: int, since: Optional[str] = None, limit: int = 500):
 
 
 @app.get("/api/meta")
-def meta():
+def meta(req: Request):
     with Tx() as con:
         sub = rows(con.execute("SELECT type, subtype, COUNT(*) n FROM subparts GROUP BY type, subtype ORDER BY n DESC"))
         owners = [r[0] for r in con.execute("SELECT DISTINCT owner FROM parts WHERE owner IS NOT NULL AND owner!='' ORDER BY owner")]
@@ -1273,12 +1275,16 @@ def meta():
     from .__main__ import lan_ip
     port = os.environ.get("PORT", "8353")
     return {"types": calc.TYPES, "systems": calc.SYSTEMS, "required": calc.REQUIRED_2027, "subtypes": sugg, "owners": owners,
-            "lan_url": f"http://{lan_ip()}:{port}"}
+            "lan_url": f"http://{lan_ip()}:{port}", "auth": auth.public_info(req)}
 
 
 # ---------------------------------------------------------------- frontend
 @app.middleware("http")
 async def no_cache_static(request: Request, call_next):
+    if request.method != "GET" and request.url.path.startswith("/api/"):
+        blocked = live.check_write(request)
+        if blocked is not None:
+            return blocked
     resp = await call_next(request)
     if request.method != "GET":
         live.record_write(request, resp.status_code)
@@ -1300,3 +1306,7 @@ async def err(req, exc):
     if isinstance(exc, HTTPException):
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
     return JSONResponse({"detail": f"Serverfehler: {exc}"}, status_code=500)
+
+
+# login (OIDC) must be installed after all other middleware
+auth.install(app)

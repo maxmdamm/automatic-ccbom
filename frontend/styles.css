@@ -414,3 +414,6 @@ button.typechip:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--gap); }
 .tcell { border: 1px solid var(--line); padding: 12px 14px; display: grid; gap: 8px; background: var(--surf); }
 .trow { display: grid; grid-template-columns: 60px 1fr auto; gap: 8px; align-items: center; font-size: 13px; }
+
+/* Part is being edited by someone else: view only (the server enforces this as well, HTTP 423) */
+.drawer.ro :is(input, select, textarea, button:not(.keep), .subrow, .gallery) { pointer-events: none; opacity: .6; }

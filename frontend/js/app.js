@@ -1,4 +1,4 @@
-import { state, h, api, icon, save, load, modal, field, inp, toast, go, tr, loc, LANG, setLang } from './core.js';
+import { state, h, api, icon, save, load, modal, field, inp, toast, go, tr, loc, LANG, setLang, avatar } from './core.js';
 import { renderDashboard } from './dashboard.js';
 import { renderBom, openPart, refreshBom } from './bom.js';
 import { startPresence, setWhere, onlineList } from './presence.js';
@@ -58,7 +58,11 @@ function shell() {
     nav,
     onlineList(),
     h('div', { class: 'foot' },
-      h('div', { class: 'label', style: { color: 'var(--t400)' } }, 'Du arbeitest als'), userIn,
+      h('div', { class: 'label', style: { color: 'var(--t400)' } }, 'Du arbeitest als'),
+      state.meta?.auth?.enabled
+        ? h('div', { class: 'row', style: { alignItems: 'center', gap: '8px' } }, avatar({ user: state.user, avatar: state.meta.auth.avatar }, 24),
+          h('span', { title: state.meta.auth.email || '' }, state.user), h('a', { href: state.meta.auth.logout, style: { marginLeft: 'auto', color: 'inherit' } }, 'Abmelden'))
+        : userIn,
       h('div', { class: 'row' },
         h('div', { class: 'langseg', role: 'group', 'aria-label': 'Sprache' }, [['de', 'DE'], ['en', 'EN']].map(([k, l]) =>
           h('button', { class: LANG === k ? 'on' : '', 'aria-pressed': String(LANG === k), onclick: () => { if (LANG !== k) setLang(k); } }, l))),
@@ -167,13 +171,14 @@ function welcome(page) {
 
 async function boot() {
   try { state.meta = await api('/meta'); state.factorMeta = await api('/factors/meta'); } catch { /* shown via toast */ }
+  if (state.meta?.auth?.enabled) state.user = state.meta.auth.name || '';
   await loadProjects();
   shell();
   const fi = document.getElementById('factorinfo');
   if (fi && state.factorMeta) fi.textContent = state.factorMeta.available ? `ecoinvent ${state.factorMeta.ecoinvent_count.toLocaleString(loc())}` : tr('Keine Faktor-DB');
   route();
   startPresence();
-  if (!state.user) setTimeout(askName, 300);
+  if (!state.user && !state.meta?.auth?.enabled) setTimeout(askName, 300);
 }
 window.addEventListener('hashchange', route);
 window.addEventListener('ccbom:part', (e) => openPart(e.detail));

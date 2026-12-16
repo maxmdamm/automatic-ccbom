@@ -34,7 +34,39 @@ Beim ersten Öffnen fragt das Tool nach deinem Namen. Damit wird jede Änderung 
 - Speichert jemand etwas, aktualisieren sich die anderen Ansichten nach ein paar Sekunden von selbst. Während du tippst oder ein Fenster offen hast, wartet die Aktualisierung, bis du fertig bist.
 - Haben zwei Leute dieselbe Zeile offen und speichern beide, fragt das Tool den Zweiten, ob er überschreiben will.
 
-Anmeldung mit dem Team-Account und Profilbilder stehen in [BACKLOG.md](BACKLOG.md).
+### Login mit dem Team-Account (Keycloak / OIDC)
+
+Standardmäßig gibt es keinen Login (Namensfeld, nur für das geschlossene Team-Netz gedacht). Für den dauerhaften Betrieb schaltet ihr den Login mit **OpenID Connect** ein. Sobald `OIDC_ISSUER` gesetzt ist, braucht jede Seite und jede Schnittstelle eine Anmeldung. Name, E-Mail und Profilbild (falls im Token) kommen dann aus dem Login, das Namensfeld entfällt, und Änderungen im Verlauf laufen unter dem Account-Namen.
+
+| Variable | Pflicht | Bedeutung |
+| --- | --- | --- |
+| `OIDC_ISSUER` | ja | Issuer-URL, bei Keycloak `https://<host>/realms/<realm>` |
+| `OIDC_CLIENT_ID` | ja | Client ID |
+| `OIDC_CLIENT_SECRET` | ja | Client Secret |
+| `PUBLIC_URL` | ja | Öffentliche Adresse, z. B. `https://ccbom.lionsracing.de` |
+| `SESSION_SECRET` | ja | Zufälliger String, mindestens 32 Zeichen, signiert das Login-Cookie. Stabil halten. |
+| `OIDC_ALLOWED_GROUPS` | nein | Kommagetrennte Gruppen. Nur wer in mindestens einer ist, kommt rein. Leer = alle, die Keycloak akzeptiert. |
+| `OIDC_GROUPS_CLAIM` | nein | Name des Gruppen-Claims, Standard `groups` |
+| `OIDC_SCOPES` | nein | Standard `openid profile email` |
+| `OIDC_SESSION_HOURS` | nein | Gültigkeit des Logins, Standard 12 |
+| `OIDC_SSO_LOGOUT` | nein | `1` (Standard): „Abmelden“ beendet auch die Keycloak-Sitzung. `0`: nur die App-Sitzung. |
+
+**Keycloak-Client einrichten (für die IT):**
+
+1. Neuer Client, Typ OpenID Connect, **Client authentication an** (vertraulich), Standard Flow an.
+2. Valid redirect URIs: `https://ccbom.lionsracing.de/auth/callback`. Valid post logout redirect URIs: `https://ccbom.lionsracing.de/`.
+3. Für die Gruppenprüfung: im Client-Scope einen Mapper „Group Membership“ anlegen, Token Claim Name `groups`, an für ID Token, Access Token und Userinfo. Gruppen werden mit oder ohne führenden Schrägstrich verglichen (`/Team/Cost` entspricht `Team/Cost`).
+4. Für das Profilbild liefert Keycloak nur dann etwas, wenn der Claim `picture` per Mapper (Attribut) ausgegeben wird. Ohne ihn zeigt die App Initialen.
+
+Beispiel:
+
+```bash
+OIDC_ISSUER=https://sso.example.org/realms/lions OIDC_CLIENT_ID=ccbom OIDC_CLIENT_SECRET=… \
+PUBLIC_URL=https://ccbom.lionsracing.de SESSION_SECRET=$(openssl rand -hex 32) \
+OIDC_ALLOWED_GROUPS="Team/Cost,Team/Vorstand" .venv/bin/python -m app
+```
+
+Ein `Dockerfile` liegt bei. `data/` muss als Volume eingehängt werden (`ccbom.sqlite`, `uploads/`, `factors.sqlite`). TLS und die öffentliche Adresse übernimmt der Reverse-Proxy der IT. Die Prüfadresse für Health-Checks ist `/healthz`. Der Server muss als **ein** Prozess laufen. Rollen gibt es nicht, wer rein darf, darf alles.
 
 ### Sprache
 
@@ -161,3 +193,7 @@ frontend/     Oberfläche (HTML, CSS, JavaScript ohne Build-Schritt), Lions Raci
 data/         factors.sqlite (CO2e), ccbom.sqlite (eure Daten)
 tools/        build_factors.py
 ```
+
+## Bearbeitungssperre für Parts
+
+Öffnet jemand ein Part, sperrt der Server es für alle anderen (ein Bearbeiter je Part). Andere sehen es nur zur Ansicht, Schreibzugriffe lehnt der Server mit HTTP 423 ab. Die Sperre hängt am Heartbeat des Browser-Tabs (4 s) und fällt nach 30 s ohne Lebenszeichen oder beim Schließen automatisch weg. Sammelaktionen (BOM-Import, Overhead zuweisen, Excel-Import) prüfen die Sperre nicht. Die Sperren liegen im Arbeitsspeicher, daher nur ein Serverprozess.
