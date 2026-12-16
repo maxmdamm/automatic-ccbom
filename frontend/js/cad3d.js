@@ -4,8 +4,8 @@
 import { state, h, api, icon, eur, kg, n, tr, toast, sel } from './core.js';
 
 const THREE_V = '0.147.0'; // last three.js release that still ships the classic (non-module) example scripts
-const CDN = `https://cdn.jsdelivr.net/npm/three@${THREE_V}`;
-const OCCT = 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.22/dist/';
+const CDN = '/static/vendor'; // served locally (frontend/vendor), no internet needed
+const OCCT = '/static/vendor/';
 // green → amber → red from the design system's function colours
 const STOPS = [[0x2E, 0x9E, 0x63], [0xD9, 0xA2, 0x2B], [0xE6, 0x28, 0x21]];
 const GREY = 0x8a929c, NOVALUE = 0xc9cfd6;
@@ -18,10 +18,10 @@ function script(src) {
   return loaded[src];
 }
 async function loadThree(format) {
-  await script(`${CDN}/build/three.min.js`);
-  await script(`${CDN}/examples/js/controls/OrbitControls.js`);
-  if (format === 'glb' || format === 'gltf') await script(`${CDN}/examples/js/loaders/GLTFLoader.js`);
-  if (format === 'stl') await script(`${CDN}/examples/js/loaders/STLLoader.js`);
+  await script(`${CDN}/three.min.js`);
+  await script(`${CDN}/OrbitControls.js`);
+  if (format === 'glb' || format === 'gltf') await script(`${CDN}/GLTFLoader.js`);
+  if (format === 'stl') await script(`${CDN}/STLLoader.js`);
   if (format === 'step') await script(`${OCCT}occt-import-js.js`);
 }
 

@@ -145,7 +145,7 @@ function loadQR() {
   if (window.QRCode) return Promise.resolve(true);
   return new Promise((res) => {
     const s = document.createElement('script');
-    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+    s.src = '/static/vendor/qrcode.min.js';
     s.onload = () => res(true); s.onerror = () => res(false);
     document.head.append(s);
   });
