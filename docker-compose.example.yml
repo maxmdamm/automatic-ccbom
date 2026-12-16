@@ -1,0 +1,18 @@
+# Vorlage für den Betrieb. Kopieren nach docker-compose.yml, Werte eintragen.
+# Vorher einmal: mkdir data && sudo chown 10001 data   (der Container läuft nicht als root)
+# In data/ muss factors.sqlite liegen (ecoinvent-Lizenz: nicht öffentlich ablegen).
+services:
+  ccbom:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8353:8353"   # davor einen Reverse-Proxy mit HTTPS für ccbom.lionsracing.de
+    volumes:
+      - ./data:/app/data
+    environment:
+      PUBLIC_URL: https://ccbom.lionsracing.de
+      OIDC_ISSUER: https://<keycloak-host>/realms/<realm>
+      OIDC_CLIENT_ID: ccbom
+      OIDC_CLIENT_SECRET: "<vom IT-Team>"
+      SESSION_SECRET: "<mindestens 32 zufällige Zeichen>"
+      OIDC_ALLOWED_GROUPS: "<Gruppe1>,<Gruppe2>"

@@ -197,3 +197,5 @@ tools/        build_factors.py
 ## Bearbeitungssperre für Parts
 
 Öffnet jemand ein Part, sperrt der Server es für alle anderen (ein Bearbeiter je Part). Andere sehen es nur zur Ansicht, Schreibzugriffe lehnt der Server mit HTTP 423 ab. Die Sperre hängt am Heartbeat des Browser-Tabs (4 s) und fällt nach 30 s ohne Lebenszeichen oder beim Schließen automatisch weg. Sammelaktionen (BOM-Import, Overhead zuweisen, Excel-Import) prüfen die Sperre nicht. Die Sperren liegen im Arbeitsspeicher, daher nur ein Serverprozess.
+
+Docker: `docker-compose.example.yml` ist die Vorlage für den Betrieb. Das Image wurde gebaut und getestet (Start ohne und mit Login-Variablen, Gesundheitscheck, Datenbank im Volume). Der Container läuft als Benutzer 10001, das Datenverzeichnis auf dem Host muss ihm gehören.
