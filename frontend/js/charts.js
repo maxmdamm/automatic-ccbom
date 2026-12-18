@@ -58,6 +58,23 @@ function hover(node, lines) {
 }
 
 // ---------- page
+// Diagramme für das Supporting Material File: Sankey (CO2e und Kosten) und Make/Buy-Matrix, direkt aus den Daten
+export async function supportingFigures(scope = 'required') {
+  const data = await api(`/projects/${state.pid}/analytics?scope=${scope}`);
+  const keepMetric = ui.metric;
+  const out = [];
+  const fig = (title, node, note) => h('figure', { class: 'sm-fig sm-wide' }, h('h3', null, title), node, note ? h('figcaption', null, note) : null);
+  for (const [metric, label] of [['em', 'CO2e'], ['cost', 'Kosten']]) {
+    ui.metric = metric;
+    const parts = data.parts.filter((p) => val(p) > 0);
+    if (parts.length) { const box = h('div', { class: 'chartbox' }); box.append(sankey(parts, 860)); out.push(fig(`Sankey: Wohin fließen die ${label === 'CO2e' ? 'CO2e-Emissionen' : 'Kosten'}?`, box, 'System → Baugruppe → Kategorie')); }
+  }
+  ui.metric = keepMetric;
+  const mp = data.parts.filter((p) => p.cost > 0 && p.em > 0);
+  if (mp.length) { const box = h('div', { class: 'chartbox' }); renderMatrix(box, mp, data.parts.filter((p) => p.cost > 0 && !(p.em > 0)).length); out.push(fig('Make/Buy-Matrix', box, 'Einordnung der Parts nach Kosten und CO2e, Punktgröße = Masse')); }
+  return out;
+}
+
 export async function renderCharts(page) {
   page.append(pageHead('Auswertung', 'Diagramme', null));
   const host = h('div', { class: 'stack' });

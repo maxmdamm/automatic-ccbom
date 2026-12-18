@@ -465,3 +465,7 @@ button.typechip:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 .doc .doc-toc a:hover { text-decoration: underline; }
 .doc .onepage { page-break-inside: avoid; }
 .doc h3 { margin: 18px 0 6px; font-size: 15px; }
+
+.doc.editing { outline: 2px dashed var(--c500, #888); outline-offset: 6px; cursor: text; }
+.doc .sm-wide { grid-column: 1 / -1; width: 100%; }
+.doc .sm-wide svg { max-width: 100%; height: auto; }

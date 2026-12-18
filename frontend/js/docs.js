@@ -1,4 +1,6 @@
-import { loc, tr, state, h, api, pageHead, icon, eur, n, kg, toast } from './core.js';
+import { loc, tr, state, h, api, pageHead, icon, eur, n, kg, toast, LANG, setLang } from './core.js';
+import { supportingFigures } from './charts.js';
+import { render3d } from './cad3d.js';
 import { rateFormula, ohFormula, OH_KINDS, LOC_KINDS } from './library.js';
 import { targetsDoc } from './targets.js';
 
@@ -6,12 +8,14 @@ export async function renderDocs(page, tab) {
   tab = tab || 'explanation';
   page.append(pageHead('Cost Report Documents, S 3.3', 'Dokumente', [
     h('div', { class: 'seg' }, [['explanation', 'Explanation File'], ['supporting', 'Supporting Material'], ['qr', 'QR-Aufkleber'], ['changelog', 'Changelog']].map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { location.hash = 'dokumente/' + k; } }, l))),
+    h('button', { class: 'btn', title: 'Sprache der Oberfläche und der Dokumente umschalten', onclick: () => setLang(LANG === 'en' ? 'de' : 'en') }, LANG === 'en' ? 'English → Deutsch' : 'Deutsch → English'),
     h('button', { class: 'btn primary', onclick: () => window.print() }, icon('print'), 'Drucken / PDF'),
   ]));
   if (tab === 'changelog') return changelog(page);
-  if (tab === 'supporting') return supportingDoc(page);
+  if (tab === 'supporting') { await supportingDoc(page); return editable(page, 'supporting'); }
   if (tab === 'qr') return qrLabels(page);
-  return explanation(page);
+  await explanation(page);
+  return editable(page, 'explanation');
 }
 
 async function explanation(page) {
@@ -185,13 +189,19 @@ async function supportingDoc(page) {
   };
   drawMissing();
   const img = (a, cls) => h('figure', { class: cls || 'sm-fig' }, h('img', { src: `/api/attachments/${a.id}/file`, alt: a.caption || a.filename }), a.caption ? h('figcaption', null, a.caption) : null);
+  const figHost = h('div'), cadHost = h('div', { class: 'noprint' });
+  supportingFigures().then((f) => f.forEach((x) => figHost.append(x))).catch(() => {});
+  api(`/projects/${state.pid}/cad`).then(async (c) => { if (c.model) { cadHost.append(h('h3', null, tr('3D-Modell des Fahrzeugs (CAD)')), h('p', { class: 'mut', style: { fontSize: '12px' } }, tr('Interaktive Ansicht, wird nicht gedruckt. Für das PDF Ansicht drehen und als Bild am Part oder an der Baugruppe hinterlegen.'))); const box = h('div', { class: 'chartcard' }); cadHost.append(box); await render3d(box, { metric: 'em', scope: 'required' }); } }).catch(() => {});
+  const toc = h('nav', { class: 'doc-toc' }, h('h2', null, tr('Inhaltsverzeichnis')), h('ul', null, [['asm-diagrams', tr('Diagramme und Gesamtmodell')]].concat(d.assemblies.filter((a) => a.parts.length || a.images.length).map((a) => ['asm-' + a.id, `${a.system} · ${a.assembly}${a.sub_assembly ? ' / ' + a.sub_assembly : ''}`])).map(([id, t]) => h('li', null, h('a', { href: '#' + id }, t)))));
   const today = new Date().toLocaleDateString(loc());
   const doc = h('article', { class: 'doc sm-doc' },
     h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '20px' } },
       h('div', null, h('div', { class: 'label' }, `${p.event || ''} · Team ${p.team_id || ''}`), h('h1', null, 'Supporting Material File'),
         h('p', { class: 'mut' }, `Lions Racing Team e.V. · ${tr(`Stand ${today}`)} · ${d.required.map((c) => `${c} ${state.meta?.systems?.[c] || ''}`).join(', ')}`)),
       h('img', { src: '/static/assets/logo-main.svg', alt: 'Lions Racing Team', style: { width: '150px' } })),
-    d.assemblies.filter((a) => a.parts.length || a.images.length).map((a) => h('section', { class: 'sm-asm' },
+    toc,
+    h('section', { class: 'sm-asm', id: 'asm-diagrams' }, h('h2', null, 'Diagramme und Gesamtmodell'), figHost, cadHost),
+    d.assemblies.filter((a) => a.parts.length || a.images.length).map((a) => h('section', { class: 'sm-asm', id: 'asm-' + a.id },
       h('h2', null, h('span', { class: 'mono', style: { fontSize: '13px', marginRight: '10px' } }, `${a.system} · ${a.assembly_no || ''}`), `${a.assembly}${a.sub_assembly ? ' / ' + a.sub_assembly : ''}`),
       a.images.length ? h('div', { class: 'sm-grid sm-grid-2' }, a.images.map((x) => img(x))) : null,
       a.parts.length ? h('table', { class: 't sm-table' },
@@ -260,4 +270,31 @@ function isoSection() {
       h('tbody', null, rows.map((r) => h('tr', null, h('td', { style: { fontSize: '11.5px' } }, r[0]), h('td', { style: { fontSize: '11.5px' } }, r[1]), h('td', { style: { fontSize: '11.5px' } }, r[2]), h('td', null, h('span', { class: 'tag ' + (r[3] === 'Annahme' ? 'warn' : '') }, r[3])))))),
     h('p', { class: 'mut', style: { fontSize: '12px' } }, 'Regel: folgt direkt aus dem Regelwerk. Annahme: unsere Auslegung, die das Regelwerk nicht wörtlich vorgibt. Das Regelwerk der Formula Student nennt ISO 14040 und ISO 14044 selbst nicht, die Zuordnung ist unsere Einordnung. Die Normen müssen für eine formale Konformitätsaussage gekauft und im Wortlaut geprüft werden.'),
   ];
+}
+
+
+// ------------------------------------------------------------------ Dokumente von Hand bearbeiten
+// Der Text wird direkt im Dokument getippt und je Sprache gespeichert. "Neu erzeugen" verwirft die Handarbeit.
+async function editable(page, name) {
+  const art = page.querySelector('article.doc');
+  if (!art) return;
+  const key = `doc_html_${name}_${LANG}`;
+  const lib = await api(`/projects/${state.pid}/library`);
+  const saved = lib.settings[key];
+  const note = h('span', { class: 'mut noprint', style: { fontSize: '12.5px' } });
+  const nav = (e) => { const a = e.target.closest('a[href^="#sec-"],a[href^="#part-"],a[href^="#asm-"]'); if (a) { e.preventDefault(); document.getElementById(a.getAttribute('href').slice(1))?.scrollIntoView({ behavior: 'smooth' }); } };
+  art.addEventListener('click', nav);
+  if (saved) { art.innerHTML = saved; note.textContent = 'Von Hand bearbeitete Fassung (' + (LANG === 'en' ? 'English' : 'Deutsch') + ').'; }
+  let on = false;
+  const btn = h('button', { class: 'btn', onclick: async () => {
+    if (!on) { on = true; art.contentEditable = 'true'; art.classList.add('editing'); btn.textContent = tr('Speichern'); note.textContent = tr('Bearbeiten: einfach in den Text klicken und tippen. Tabellenwerte kommen aus den Daten, Änderungen daran besser im CCBOM machen.'); return; }
+    on = false; art.contentEditable = 'false'; art.classList.remove('editing');
+    await api(`/projects/${state.pid}/settings`, { method: 'PUT', body: { [key]: art.innerHTML } });
+    btn.textContent = tr('Bearbeiten'); note.textContent = tr('Gespeichert. Diese Fassung ersetzt die automatisch erzeugte.'); toast(tr('Dokument gespeichert.'));
+  } }, 'Bearbeiten');
+  const reset = h('button', { class: 'btn', onclick: async () => {
+    if (!confirm(tr('Handarbeit verwerfen und das Dokument neu aus den Daten erzeugen?'))) return;
+    await api(`/projects/${state.pid}/settings`, { method: 'PUT', body: { [key]: '' } }); location.reload();
+  } }, 'Neu erzeugen');
+  art.before(h('div', { class: 'toolbar noprint', style: { marginBottom: '12px', gap: '8px', alignItems: 'center' } }, btn, reset, note));
 }
