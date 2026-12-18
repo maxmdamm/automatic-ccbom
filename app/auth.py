@@ -22,8 +22,15 @@ Configuration (environment variables):
   OIDC_SESSION_HOURS   Login lifetime in hours (default 12)
   OIDC_SSO_LOGOUT      "1" (default): logout also ends the Keycloak session.
                        "0": only the app session ends.
+
+  CCBOM_API_TOKENS     Optional personal API tokens for the MCP server (KI access), only used
+                       together with OIDC_ISSUER. Format: "Name=token,Name2=token2".
+                       The name shows up in the changelog, the edit lock and "online", so use
+                       e.g. "Max (KI)". Tokens need at least 24 characters. Send as header
+                       "Authorization: Bearer <token>".
 """
 import base64
+import hmac
 import json
 import os
 from urllib.parse import quote, urlencode
@@ -50,6 +57,20 @@ def _norm_group(g):
 
 
 ALLOWED_GROUPS = {_norm_group(g) for g in os.environ.get("OIDC_ALLOWED_GROUPS", "").split(",") if g.strip()}
+
+def _parse_tokens(raw):
+    out = {}
+    for item in raw.split(","):
+        if "=" not in item:
+            continue
+        name, tok = item.rsplit("=", 1)
+        name, tok = name.strip()[:60], tok.strip()
+        if name and len(tok) >= 24:
+            out[tok] = name
+    return out
+
+
+API_TOKENS = _parse_tokens(os.environ.get("CCBOM_API_TOKENS", ""))
 
 PUBLIC_PATHS = {"/healthz"}
 router = APIRouter()
@@ -81,7 +102,25 @@ def session_user(request: Request):
     return request.session.get("user")
 
 
+def api_user(request: Request):
+    """Name of the API token in the Authorization header (MCP server), or None."""
+    if not (ENABLED and API_TOKENS):
+        return None
+    h = request.headers.get("authorization") or ""
+    if not h.lower().startswith("bearer "):
+        return None
+    given = h[7:].strip()
+    found = None
+    for tok, name in API_TOKENS.items():  # compare against all, constant time each
+        if hmac.compare_digest(tok.encode(), given.encode()):
+            found = name
+    return found
+
+
 def name_of(request: Request):
+    api = getattr(request.state, "api_user", None)
+    if api:
+        return api
     u = session_user(request)
     return (u or {}).get("name") or None
 
@@ -202,6 +241,10 @@ async def gate(request: Request, call_next):
     """Everything except /auth/* and /healthz needs a login."""
     path = request.url.path
     if not ENABLED or path in PUBLIC_PATHS or path.startswith("/auth/"):
+        return await call_next(request)
+    api = api_user(request) if path.startswith("/api/") else None
+    if api:  # token of the MCP server: no session, no browser origin check
+        request.state.api_user = api
         return await call_next(request)
     if not request.session.get("user"):
         if path.startswith("/api/"):
