@@ -451,3 +451,17 @@ button.typechip:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 .decision .lbl { font-size: 12.5px; font-weight: 600; }
 .decision .yes { stroke: #5aa81e; fill: #5aa81e; }
 .decision .no { stroke: #d6201c; fill: #d6201c; }
+
+/* Explanation File: Teile, Inhaltsverzeichnis, Grafiken */
+.doc .partHead { margin: 40px 0 6px; padding: 8px 0; border-top: 4px solid var(--c900); font-size: 26px; page-break-before: always; }
+.doc .secHead { scroll-margin-top: 16px; }
+.doc .docfig { margin: 12px 0 4px; color: var(--c900); }
+.doc .doc-toc { margin: 22px 0 8px; padding: 14px 18px; border: 1px solid var(--line); }
+.doc .doc-toc h2 { margin: 0 0 8px; border: 0; font-size: 16px; }
+.doc .doc-toc ul { list-style: none; margin: 0; padding: 0; columns: 2; font-size: 13px; }
+.doc .doc-toc li { padding: 2px 0; }
+.doc .doc-toc li.toc-part { font-weight: 700; margin-top: 6px; break-after: avoid; }
+.doc .doc-toc a { color: inherit; text-decoration: none; }
+.doc .doc-toc a:hover { text-decoration: underline; }
+.doc .onepage { page-break-inside: avoid; }
+.doc h3 { margin: 18px 0 6px; font-size: 15px; }

@@ -2,7 +2,7 @@
 import json
 
 from . import calc
-from .chains import CHAINS, CHAINS_VERSION
+from .chains import CHAINS, CHAINS_VERSION, NEW_CHAINS
 
 EX = "Beispielwert, bitte mit echten Team-Daten prüfen."
 
@@ -19,6 +19,30 @@ RATES = [
     ("FDM-3D-Drucker", "machine", {"invest": 1200, "years": 4, "hours_per_year": 2000, "maintenance_pct": 10, "space_cost_year": 100, "power_kw": 0.2, "energy_price": 0.30, "operator_rate": 0}, EX),
     ("Reflow-Ofen / Bestückung", "machine", {"invest": 8000, "years": 8, "hours_per_year": 500, "maintenance_pct": 5, "space_cost_year": 200, "power_kw": 3.5, "energy_price": 0.30, "operator_rate": 0}, EX),
 ]
+
+# machine rates: financing interest on half of the machine cost (FSG best practice), mean load instead of nameplate power
+for _n, _k, _p, _x in RATES:
+    if _k == "machine":
+        _p.setdefault("interest_pct", 5.42)
+        _p.setdefault("load_pct", 60)
+        _p.setdefault("tool_cost_year", 0)
+
+REF = "Beispielwert, angelehnt an das Explanation File 2026 des Teams. Mit echten Daten prüfen."
+NEW_RATES = [
+    ("Auszubildende (einfache Handarbeit)", "labor", {"wage": 20.77, "social_pct": 0, "training_pct": 0, "productivity_pct": 100, "overhead_pct": 0}, "Vollkostensatz aus dem Personalkostenmodell des Teams. " + REF),
+    ("Techniker (Maschinenbedienung, Handarbeit)", "labor", {"wage": 42.86, "social_pct": 0, "training_pct": 0, "productivity_pct": 100, "overhead_pct": 0}, "Vollkostensatz aus dem Personalkostenmodell des Teams. " + REF),
+    ("Ingenieur (CAD/CAM-Programmierung)", "labor", {"wage": 58.85, "social_pct": 0, "training_pct": 0, "productivity_pct": 100, "overhead_pct": 0}, "Vollkostensatz aus dem Personalkostenmodell des Teams. Vergleichswert VW Entgeltstufe 8 (IG Metall): 27,61 €/h. " + REF),
+    ("Wärmebehandlungsofen", "machine", {"invest": 12000, "years": 8, "hours_per_year": 500, "maintenance_pct": 3, "space_cost_year": 900, "tool_cost_year": 0, "interest_pct": 5.42, "power_kw": 10, "load_pct": 60, "energy_price": 0.30, "operator_rate": 0}, REF),
+    ("SLS-Drucker", "machine", {"invest": 60000, "years": 8, "hours_per_year": 600, "maintenance_pct": 4, "space_cost_year": 600, "tool_cost_year": 0, "interest_pct": 5.42, "power_kw": 3, "load_pct": 70, "energy_price": 0.30, "operator_rate": 0}, REF),
+    ("SLA-Drucker", "machine", {"invest": 5000, "years": 8, "hours_per_year": 400, "maintenance_pct": 3, "space_cost_year": 120, "tool_cost_year": 0, "interest_pct": 5.42, "power_kw": 0.05, "load_pct": 100, "energy_price": 0.30, "operator_rate": 0}, REF),
+    ("Pulverbeschichtungsanlage (Kabine + Ofen)", "machine", {"invest": 25000, "years": 8, "hours_per_year": 500, "maintenance_pct": 4, "space_cost_year": 900, "tool_cost_year": 0, "interest_pct": 5.42, "power_kw": 15, "load_pct": 60, "energy_price": 0.30, "operator_rate": 0}, REF),
+]
+NEW_FACTORS = {  # ecoinvent 3.9.1 market groups for the transport modes
+    "rail": ("market group for transport, freight train | RER", 0.04598, "9b9a4143-b50b-52d9-aeb1-08f407794694_0ace02fa-eca5-482d-a829-c18e46a52db4"),
+    "ship": ("market for transport, freight, inland waterways, barge | RER", 0.05018, "2ed39f72-d228-5be9-b9e8-053d36ab31ce_068bf76a-bfaa-435c-85ed-3d2bb2c4bb4f"),
+    "air": ("market for transport, freight, aircraft, unspecified | GLO", 0.83159, "77d6623d-de4a-5ec0-a6c8-66821c61b08e_8795dc98-b6c7-4f09-be36-66739ea84900"),
+}
+LIBRARY_VERSION = 1
 
 E = "ecoinvent"
 I = "idemat"
@@ -65,6 +89,9 @@ SETTINGS = {
     "van_factor_id": "7060ffd8-81f4-5dca-83c2-cb4bd0a77952_090f56b8-6a83-48c1-ae26-234d04771e53",
     "van_factor_name": "market group for transport, freight, light commercial vehicle | RER (ecoinvent 3.9.1)",
     "energy_price": "0.30",
+    "oh_material_pct": "5",
+    "oh_production_pct": "35",
+    "oh_mgmt_pct": "7",
     "cost_model": "Kosten = Material (Masse × €/kg) + Prozesse (Zeit × Stundensatz) + Fastener + anteiliges Tooling + Overhead. Stundensätze enthalten Abschreibung, Wartung, Fläche und Energie (siehe Bibliothek). Keine Entwicklungsstunden und keine Investitionen in Gebäude (S 3.4.18).",
     "gwp_method": "Cradle-to-Gate nach S 3.4.22–3.4.25. Hauptquelle ecoinvent 3.9.1 cut-off, Methode IPCC 2021 GWP100 (AR6), biogenes CO2 = 0. Ersatzquelle Idemat 2025 (Spalte Carbon Footprint kgCO2e), nur wenn ecoinvent keinen passenden Datensatz hat. Prozessemissionen = Maschinenleistung × Zeit × Strommix DE. Transporte als tkm × Faktor. Bought Parts ohne CO2e, nur Fastener (S 3.4.11).",
 }
@@ -93,6 +120,36 @@ def seed_project(con, pid, fac):
     seed_chains(con, pid)
     for k, v in SETTINGS.items():
         con.execute("INSERT OR REPLACE INTO settings(project_id,key,value) VALUES (?,?,?)", (pid, k, v))
+    upgrade_library(con, pid)
+
+
+def upgrade_library(con, pid):
+    """Add library items that came later (labour tiers, extra machines and processes, transport modes). Never touches existing items."""
+    r = con.execute("SELECT value FROM settings WHERE project_id=? AND key='library_version'", (pid,)).fetchone()
+    if r and int(r["value"] or 0) >= LIBRARY_VERSION:
+        return 0
+    n = 0
+    have = {x["name"] for x in con.execute("SELECT name FROM rates WHERE project_id=?", (pid,))}
+    for name, kind, params, notes in NEW_RATES:
+        if name in have:
+            continue
+        rate, kw = calc.rate_from_params(kind, params)
+        con.execute("INSERT INTO rates(project_id,name,kind,params,cost_per_h,power_kw,notes) VALUES (?,?,?,?,?,?,?)", (pid, name, kind, json.dumps(params), rate, kw, notes))
+        n += 1
+    have = {x["name"] for x in con.execute("SELECT name FROM chains WHERE project_id=?", (pid,))}
+    for ch in NEW_CHAINS:
+        if ch["name"] not in have:
+            con.execute("INSERT INTO chains(project_id,name,tech,params,steps,notes) VALUES (?,?,?,?,?,?)", (pid, ch["name"], ch["tech"], json.dumps(ch["params"]), json.dumps(ch["steps"]), ""))
+            n += 1
+    for key, (fname, fval, fid) in NEW_FACTORS.items():
+        if not con.execute("SELECT 1 FROM settings WHERE project_id=? AND key=?", (pid, key + "_factor")).fetchone():
+            for k, v in ((key + "_factor", str(fval)), (key + "_factor_id", fid), (key + "_factor_name", fname + " (ecoinvent 3.9.1)")):
+                con.execute("INSERT OR REPLACE INTO settings(project_id,key,value) VALUES (?,?,?)", (pid, k, v))
+    for k, v in (("oh_material_pct", "5"), ("oh_production_pct", "35"), ("oh_mgmt_pct", "7")):
+        if not con.execute("SELECT 1 FROM settings WHERE project_id=? AND key=?", (pid, k)).fetchone():
+            con.execute("INSERT INTO settings(project_id,key,value) VALUES (?,?,?)", (pid, k, v))
+    con.execute("INSERT OR REPLACE INTO settings(project_id,key,value) VALUES (?,?,?)", (pid, "library_version", str(LIBRARY_VERSION)))
+    return n
 
 
 def seed_chains(con, pid):

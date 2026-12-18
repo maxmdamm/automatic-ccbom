@@ -182,3 +182,24 @@ V2 = {
                                             REWORK, lab("Konservieren (Korrosionsschutz)", "Other: Preservation", 0.1), ASSEMBLE]},
 }
 CHAINS = [V2.get(c["name"], c) for c in CHAINS]
+
+
+# ---------------------------------------------------------------- version 3: processes from the Explanation File (added to existing CCBOMs once)
+NEW_CHAINS = [
+    {"name": "Wärmebehandlung / Auslagern (Ofen)", "tech": "heat treatment",
+     "params": [{"key": "heat_h", "label": "Ofenzeit h (Aufheizen und Halten)", "default": 6}],
+     "steps": [lab("Teile einlegen, Thermoelement setzen", "Other: Loading", 0.25), mach("Aufheizen und Halten", "Other: Heat Treatment", "Wärmebehandlungsofen", "heat_h"),
+               lab("Abkühlen, entnehmen", "Other: Unloading", 0.2), lab("Härte- und Sichtprüfung", "Other: Inspection", 0.2)]},
+    {"name": "SLS-Druck", "tech": "additive",
+     "params": [{"key": "print_h", "label": "Druckzeit h (aus der Software)", "default": 8}],
+     "steps": [lab("Fertigungsdaten vorbereiten, Pulver befüllen", "Preparing", 0.5), mach("SLS-Drucken", "Other: 3D Printed", "SLS-Drucker", "print_h"),
+               lab("Entpulvern, Strahlen", "Other: Post-processing", 0.5), INSPECT, ASSEMBLE]},
+    {"name": "SLA-Druck", "tech": "additive",
+     "params": [{"key": "print_h", "label": "Druckzeit h (aus der Software)", "default": 4}],
+     "steps": [lab("Fertigungsdaten vorbereiten, Harz befüllen", "Preparing", 0.3), mach("SLA-Drucken", "Other: 3D Printed", "SLA-Drucker", "print_h"),
+               lab("Waschen, UV-Nachhärten", "Other: Post-curing", 0.5), lab("Stützen entfernen", "Other: Post-processing", 0.3), INSPECT, ASSEMBLE]},
+    {"name": "Pulverbeschichten (intern)", "tech": "surface",
+     "params": [{"key": "cure_h", "label": "Einbrennzeit h", "default": 0.5}],
+     "steps": [lab("Vorbehandlung (entfetten, spülen)", "Preparing", 0.5), lab("Pulver auftragen", "Coating", 0.3),
+               mach("Einbrennen im Ofen", "Other: Curing", "Pulverbeschichtungsanlage", "cure_h"), lab("Abkühlen, Sichtprüfung", "Other: Inspection", 0.2)]},
+]

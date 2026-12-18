@@ -4,12 +4,14 @@ import { renderChainsTab } from './chains.js';
 
 const MACHINE_FIELDS = [
   ['invest', 'Anschaffung €'], ['years', 'Nutzungsdauer Jahre'], ['hours_per_year', 'Betriebsstunden / Jahr'], ['maintenance_pct', 'Wartung % / Jahr'],
-  ['space_cost_year', 'Fläche € / Jahr'], ['power_kw', 'Leistung kW'], ['energy_price', 'Strompreis €/kWh'], ['operator_rate', 'Bediener €/h (optional)'],
+  ['space_cost_year', 'Fläche € / Jahr'], ['tool_cost_year', 'Werkzeugsatz € / Jahr'], ['interest_pct', 'Zinsen % (auf halbe Anschaffung)'], ['power_kw', 'Nennleistung kW'], ['load_pct', 'Mittlere Auslastung der Leistung %'], ['energy_price', 'Strompreis €/kWh'], ['operator_rate', 'Bediener €/h (optional)'],
 ];
+const VEH_KEY = { van: 'van_factor', lorry: 'transport_factor', rail: 'rail_factor', ship: 'ship_factor', air: 'air_factor' };
 const LABOR_FIELDS = [['wage', 'Bruttolohn €/h'], ['social_pct', 'Sozialabgaben Arbeitgeber %'], ['training_pct', 'Schulung, Verwaltung %'], ['productivity_pct', 'Produktive Zeit %'], ['overhead_pct', 'Gemeinkosten %']];
 // labour rate = wage × (1 + social + training) / productive share × (1 + overheads)
 export function laborRate(p) { return num(p.wage) * (1 + (num(p.social_pct) + num(p.training_pct)) / 100) / (Math.max(p.productivity_pct == null || p.productivity_pct === '' ? 100 : num(p.productivity_pct), 1) / 100) * (1 + num(p.overhead_pct) / 100); }
 
+const loadShare = (p) => (p.load_pct == null || p.load_pct === '' ? 100 : num(p.load_pct)) / 100;
 export function rateFormula(r) {
   const p = r.params || {};
   if (r.kind === 'labor') { const prod = p.productivity_pct == null || p.productivity_pct === '' ? 100 : num(p.productivity_pct); return `${n(p.wage)} €/h × (1 + ${n(num(p.social_pct) + num(p.training_pct))} %) / ${n(prod)} % × (1 + ${n(p.overhead_pct)} %) = ${n(r.cost_per_h)} €/h`; }
@@ -19,7 +21,9 @@ export function rateFormula(r) {
   parts.push(T(`Abschreibung ${n(num(p.invest) / (num(p.years) || 1) / hrs)} €/h`));
   parts.push(T(`Wartung ${n(num(p.invest) * num(p.maintenance_pct) / 100 / hrs)} €/h`));
   parts.push(T(`Fläche ${n(num(p.space_cost_year) / hrs)} €/h`));
-  parts.push(T(`Energie ${n(num(p.power_kw) * num(p.energy_price))} €/h`));
+  if (num(p.tool_cost_year)) parts.push(T(`Werkzeugsatz ${n(num(p.tool_cost_year) / hrs)} €/h`));
+  if (num(p.interest_pct)) parts.push(T(`Zinsen ${n(num(p.invest) * 0.5 * num(p.interest_pct) / 100 / hrs)} €/h`));
+  parts.push(T(`Energie ${n(num(p.power_kw) * loadShare(p) * num(p.energy_price))} €/h`));
   if (num(p.operator_rate)) parts.push(T(`Bediener ${n(p.operator_rate)} €/h`));
   return parts.join(' + ') + ` = ${n(r.cost_per_h)} €/h`;
 }
@@ -67,6 +71,8 @@ export async function renderLibrary(page, tab) {
   if (tab === 'einstellungen') {
     const s = lib.settings;
     const grid = inp(s.grid_factor, { numeric: true }), tr = inp(s.transport_factor, { numeric: true }), van = inp(s.van_factor, { numeric: true });
+    const ohm = inp(s.oh_material_pct ?? 5, { numeric: true }), ohp = inp(s.oh_production_pct ?? 35, { numeric: true }), ohv = inp(s.oh_mgmt_pct ?? 7, { numeric: true });
+    const saveOh = () => api(`/projects/${state.pid}/settings`, { method: 'PUT', body: { oh_material_pct: num(ohm.value), oh_production_pct: num(ohp.value), oh_mgmt_pct: num(ohv.value) } });
     const cm = h('textarea', { class: 'in', rows: 4 }, s.cost_model || ''), gm = h('textarea', { class: 'in', rows: 5 }, s.gwp_method || '');
     const pickFor = (key, input, unit) => h('button', { class: 'btn sm', onclick: () => {
       const m = modal({ title: 'Datensatz wählen', width: 820, body: factorPicker({ unit, initial: unit === 'kWh' ? 'electricity low voltage' : 'transport freight lorry', onPick: async (f) => {
@@ -85,11 +91,18 @@ export async function renderLibrary(page, tab) {
       h('div', { class: 'grid3' },
         field('Strom kg CO2e/kWh', grid, s.grid_factor_name), field('LKW kg CO2e/tkm', tr, s.transport_factor_name), field('Transporter kg CO2e/tkm', van, s.van_factor_name)),
       h('div', { style: { display: 'flex', gap: '8px' } }, pickFor('grid_factor', grid, 'kWh'), pickFor('transport_factor', tr, 'metric ton*km'), pickFor('van_factor', van, 'metric ton*km'))),
+    h('div', { class: 'card stack' }, h('h2', null, 'Gemeinkosten-Zuschläge (Vollkostenrechnung)'),
+      h('p', { class: 'ink2', style: { fontSize: '13px' } }, 'Der FSG-Best-Practice-Ansatz: Materialgemeinkosten auf Material und Fastener, Produktionsgemeinkosten auf Maschinen- und Lohnkosten, Verwaltung und Vertrieb auf alles. Die Standardwerte 5 / 35 / 7 % sind Beispielwerte der FSG-Richter. Bitte mit euren eigenen Werten ersetzen, wenn ihr welche berechnet habt.'),
+      h('div', { class: 'grid3' }, field('Material %', ohm), field('Produktion %', ohp), field('Verwaltung und Vertrieb %', ohv)),
+      h('div', { style: { display: 'flex', gap: '8px' } }, h('button', { class: 'btn', onclick: async () => {
+        await saveOh(); const r = await api(`/projects/${state.pid}/surcharges/apply`, { method: 'POST', body: {} });
+        toast(`Zuschläge: ${r.created} neue Zeilen, ${r.updated} aktualisiert (Made Parts der Pflicht-Systeme).`);
+      } }, 'Auf Made Parts der Pflicht-Systeme anwenden / neu berechnen'))),
     h('div', { class: 'card stack' }, h('h2', null, 'Texte für das Explanation File'),
       field('Kostenmodell (S 3.6.2)', cm), field('Methode GWP (S 3.6.3)', gm)),
     h('div', null, h('button', { class: 'btn primary', onclick: async () => {
       const r = await api(`/projects/${state.pid}/settings`, { method: 'PUT', body: { required_systems: req.join(','), grid_factor: num(grid.value), transport_factor: num(tr.value), van_factor: num(van.value), cost_model: cm.value, gwp_method: gm.value,
-        grid_factor_name: s.grid_factor_name, transport_factor_name: s.transport_factor_name, van_factor_name: s.van_factor_name } });
+        grid_factor_name: s.grid_factor_name, transport_factor_name: s.transport_factor_name, van_factor_name: s.van_factor_name, oh_material_pct: num(ohm.value), oh_production_pct: num(ohp.value), oh_mgmt_pct: num(ohv.value) } });
       toast(r._recalculated ? `Gespeichert. ${r._recalculated} Prozesse mit neuem Strommix berechnet.` : 'Gespeichert.');
     } }, 'Speichern')));
   }
@@ -106,7 +119,7 @@ function editRate(r, done) {
     const tmp = { kind: r.kind, params: p };
     let rate;
     if (r.kind === 'labor') rate = laborRate(p);
-    else { const hrs = num(p.hours_per_year) || 1; rate = num(p.invest) / (num(p.years) || 1) / hrs + num(p.invest) * num(p.maintenance_pct) / 100 / hrs + num(p.space_cost_year) / hrs + num(p.power_kw) * num(p.energy_price) + num(p.operator_rate); }
+    else { const hrs = num(p.hours_per_year) || 1; rate = num(p.invest) / (num(p.years) || 1) / hrs + num(p.invest) * num(p.maintenance_pct) / 100 / hrs + num(p.space_cost_year) / hrs + num(p.tool_cost_year) / hrs + num(p.invest) * 0.5 * num(p.interest_pct) / 100 / hrs + num(p.power_kw) * loadShare(p) * num(p.energy_price) + num(p.operator_rate); }
     tmp.cost_per_h = rate; out.textContent = rateFormula(tmp);
   };
   const inputs = fields.map(([k, l]) => { const i = inp(p[k] ?? '', { numeric: true, inputmode: 'decimal' }); i.addEventListener('input', () => { p[k] = num(i.value); upd(); }); return field(l, i); });
@@ -249,7 +262,7 @@ function editOh(o, lib, done) {
     let cpu = 0, epu = 0, unit = 'Part', txt = '';
     if (kind === 'transport') {
       const km = num(p.distance_km) * (p.roundtrip ? 2 : 1);
-      const f = p.vehicle === 'custom' ? num(p.factor) : num(p.vehicle === 'van' ? s.van_factor : s.transport_factor);
+      const f = p.vehicle === 'custom' ? num(p.factor) : num(s[VEH_KEY[p.vehicle || 'lorry']]);
       cpu = num(p.trip_cost) / Math.max(num(p.load_kg) || 1, 0.001); epu = km / 1000 * f; unit = 'kg';
       txt = `${n(km, 0)} km × ${n(f, 3)} kg CO2e/tkm = ${n(epu * 1000, 3)} g CO2e je kg Part · ${n(p.trip_cost)} € / ${n(p.load_kg)} kg = ${n(cpu, 4)} € je kg`;
     } else if (kind === 'storage') {
@@ -266,7 +279,7 @@ function editOh(o, lib, done) {
   function draw() {
     host.innerHTML = '';
     if (kind === 'transport') {
-      const veh = sel(p.vehicle || 'van', [['van', `Transporter < 3,5 t · ${s.van_factor} kg/tkm`], ['lorry', `LKW 16–32 t · ${s.transport_factor} kg/tkm`], ['custom', 'Eigener Faktor']], { onchange: (e) => { p.vehicle = e.target.value; draw(); } });
+      const veh = sel(p.vehicle || 'van', [['van', `Transporter < 3,5 t · ${s.van_factor} kg/tkm`], ['lorry', `LKW 16–32 t · ${s.transport_factor} kg/tkm`], ['rail', `Bahn · ${s.rail_factor ?? '–'} kg/tkm`], ['ship', `Binnenschiff · ${s.ship_factor ?? '–'} kg/tkm`], ['air', `Flugzeug · ${s.air_factor ?? '–'} kg/tkm`], ['custom', 'Eigener Faktor']], { onchange: (e) => { p.vehicle = e.target.value; draw(); } });
       const rt = h('input', { type: 'checkbox', checked: !!p.roundtrip, onchange: (e) => { p.roundtrip = e.target.checked; calcOut(); } });
       host.append(h('div', { class: 'grid3' }, field('Von', locSel('from_id')), field('Nach', locSel('to_id')), field('Strecke km (einfach)', numIn('distance_km'))),
         h('div', { class: 'grid3' }, field('Fahrzeug', veh), p.vehicle === 'custom' ? field('kg CO2e / tkm', numIn('factor')) : h('div'),

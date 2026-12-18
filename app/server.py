@@ -121,6 +121,9 @@ def load_all(con, pid):
     for s in subs:
         s["calc"] = jload(s.get("calc"))
         by_part.setdefault(s["part_id"], []).append(s)
+    with_files = {r[0] for r in con.execute("SELECT DISTINCT part_id FROM attachments WHERE project_id=? AND part_id IS NOT NULL", (pid,)).fetchall()}
+    for p in parts:
+        p["has_files"] = p["id"] in with_files  # for the drawing check (supporting file)
     return asms, parts, by_part
 
 
@@ -413,6 +416,7 @@ def checks(pid: int):
     amap = {a["id"]: a for a in asms}
     out = []
     seen_no = {}
+    out += calc.check_systems(parts, by_part, amap, req)
     for p in parts:
         if p["pending_delete"] or (amap.get(p["assembly_id"]) or {}).get("system") not in req:
             continue
@@ -476,6 +480,7 @@ def part_detail(part_id: int):
         subs = [sub_out(s) for s in con.execute("SELECT * FROM subparts WHERE part_id=? ORDER BY sorting, id", (part_id,))]
         hist = rows(con.execute("SELECT * FROM changelog WHERE (entity='part' AND entity_id=?) OR (entity='subpart' AND part_no=? AND part_no IS NOT NULL AND part_no!='') ORDER BY id DESC LIMIT 30", (part_id, p["part_no"])))
         req = required_systems(con, p["project_id"])
+        p["has_files"] = bool(con.execute("SELECT 1 FROM attachments WHERE part_id=? LIMIT 1", (part_id,)).fetchone())
     p["assembly"] = a
     p["subparts"] = subs
     p.update(calc.totals(subs, p["quantity"]))
@@ -820,6 +825,8 @@ def _save_sub(con, sid, part, data, by):
         if str(old.get(k)) != str(s.get(k)):
             log(con, part["project_id"], by, "subpart", sid, "update", k, old.get(k), s.get(k), part["part_no"], part["part"])
     con.execute("UPDATE parts SET updated_at=?, updated_by=? WHERE id=?", (now(), by, part["id"]))
+    if (s.get("calc") or {}).get("mode") != "surcharge":
+        _refresh_surcharges(con, part["id"])
 
 
 @app.post("/api/parts/{part_id}/subparts")
@@ -865,6 +872,7 @@ def del_sub(sid: int, req: Request, undo: int = 0):
         else:
             con.execute("DELETE FROM subparts WHERE id=?", (sid,))
         log(con, p["project_id"], who(req), "subpart", sid, "restore" if undo else "delete", None, f"{s['type']}: {s['subtype']}", None, p["part_no"], p["part"])
+        _refresh_surcharges(con, p["id"])
     return part_detail(s["part_id"])
 
 
@@ -965,6 +973,7 @@ def library(pid: int):
             seed.seed_chains(con, pid)
         else:
             seed.upgrade_chains(con, pid)
+        seed.upgrade_library(con, pid)
         out = {t: [lib_row(t, r) for r in con.execute(f"SELECT * FROM {t} WHERE project_id=? ORDER BY {LIB_ORDER[t]}", (pid,))] for t in LIB}
         out["settings"] = settings_of(con, pid)
         # usage counts: how many subparts use a rate/material
@@ -1080,6 +1089,68 @@ def put_settings(pid: int, body: dict = Body(...), propagate: int = 1):
         return out
 
 
+def _refresh_surcharges(con, part_id):
+    """Keep the three overhead surcharge lines of a part in step with its other lines (full absorption costing)."""
+    subs = [sub_out(x) for x in con.execute("SELECT * FROM subparts WHERE part_id=? ORDER BY sorting, id", (part_id,))]
+    mine = [x for x in subs if (x.get("calc") or {}).get("mode") == "surcharge" and not x["pending_delete"]]
+    if not mine:
+        return 0
+    pid = con.execute("SELECT project_id FROM parts WHERE id=?", (part_id,)).fetchone()[0]
+    costs = calc.surcharge_costs(subs, calc.surcharge_pcts(settings_of(con, pid)))
+    n = 0
+    for x in mine:
+        v = costs.get(x["calc"].get("layer"), 0.0)
+        if abs(calc.f(x["costs"]) - v) > 1e-9:
+            con.execute("UPDATE subparts SET costs=?, updated_at=? WHERE id=?", (v, now(), x["id"]))
+            n += 1
+    return n
+
+
+def _refresh_all_surcharges(con, pid):
+    n = 0
+    for (part_id,) in con.execute("SELECT id FROM parts WHERE project_id=? AND pending_delete=0", (pid,)).fetchall():
+        n += _refresh_surcharges(con, part_id)
+    return n
+
+
+@app.post("/api/projects/{pid}/surcharges/apply")
+def apply_surcharges(pid: int, req: Request, body: dict = Body(default={})):
+    """Add (or update) the three overhead surcharge lines on made parts: material, production, management and distribution."""
+    created = updated = 0
+    with Tx() as con:
+        pcts = calc.surcharge_pcts(settings_of(con, pid))
+        sql = "SELECT p.* FROM parts p JOIN assemblies a ON a.id=p.assembly_id WHERE p.project_id=? AND p.pending_delete=0 AND p.makebuy='m'"
+        args = [pid]
+        if body.get("assembly_id"):
+            sql += " AND p.assembly_id=?"
+            args.append(int(body["assembly_id"]))
+        elif body.get("system"):
+            sql += " AND a.system=?"
+            args.append(body["system"])
+        else:
+            rq = required_systems(con, pid) or [""]
+            sql += " AND a.system IN (%s)" % ",".join("?" * len(rq))
+            args += rq
+        for p in rows(con.execute(sql, args)):
+            subs = [sub_out(x) for x in con.execute("SELECT * FROM subparts WHERE part_id=? ORDER BY sorting, id", (p["id"],))]
+            costs = calc.surcharge_costs(subs, pcts)
+            mx = max([x["sorting"] or 0 for x in subs] + [0])
+            for layer, label in calc.SURCHARGE_LAYERS:
+                c = {"mode": "surcharge", "layer": layer, "pct": pcts[layer]}
+                name = f"{label} {pcts[layer]:g} %"[:40]
+                hit = next((x for x in subs if (x.get("calc") or {}).get("mode") == "surcharge" and x["calc"].get("layer") == layer and not x["pending_delete"]), None)
+                if hit:
+                    con.execute("UPDATE subparts SET calc=?, comments=?, costs=?, emissions=0, updated_at=? WHERE id=?", (json.dumps(c), name, costs[layer], now(), hit["id"]))
+                    updated += 1
+                else:
+                    mx += 1
+                    con.execute("INSERT INTO subparts(part_id,type,subtype,quantity,costs,comments,comments_costs,comments_emissions,emissions,sorting,calc,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                                (p["id"], "o", "Other: Overhead", 1, costs[layer], name, "Zuschlag auf Basis der Kosten"[:40], "kein CO2e"[:40], 0, mx, json.dumps(c), now()))
+                    created += 1
+        log(con, pid, who(req), "overhead", 0, f"Zuschläge angewendet: {created} neu, {updated} aktualisiert", label="Gemeinkosten-Zuschläge")
+    return {"created": created, "updated": updated}
+
+
 def _part_mass(subs):
     """Mass of one piece in kg, from the material calculator lines."""
     return sum(calc.f((s.get("calc") or {}).get("mass")) * calc.f(s.get("quantity"), 1)
@@ -1181,6 +1252,7 @@ async def do_import(pid: int, req: Request, files: List[UploadFile] = File(...),
 @app.get("/api/projects/{pid}/export.zip")
 def export_zip(pid: int):
     with Tx() as con:
+        _refresh_all_surcharges(con, pid)
         proj = one(con.execute("SELECT * FROM projects WHERE id=?", (pid,)))
         ex = csvio.export_snapshot(con, pid)
         full = csvio.export_full(con, pid)
@@ -1210,6 +1282,7 @@ def export_preview(pid: int):
 @app.get("/api/projects/{pid}/export/full.csv")
 def export_full_csv(pid: int):
     with Tx() as con:
+        _refresh_all_surcharges(con, pid)
         data = csvio.export_full(con, pid)
     return Response(data, media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="CCBOM_komplett.csv"'})
 
@@ -1243,7 +1316,51 @@ def explanation(pid: int):
             if c.get("chain"):
                 chains_used.add(c["chain"])
     s = summary(pid)
-    return {"project": proj, "library": lib, "factors": sorted(used_factors.values(), key=lambda x: (x["source"] or "", x["name"] or "")),
+    with Tx() as con:
+        req = required_systems(con, pid)
+    amap = {a["id"]: a for a in asms}
+    by_sys, fams = {}, {}
+    for p in parts:
+        a = amap.get(p["assembly_id"]) or {}
+        if p["pending_delete"] or a.get("system") not in req:
+            continue
+        q = calc.f(p["quantity"], 1)
+        row = by_sys.setdefault(a["system"], {"material": 0.0, "manufacturing": 0.0, "tooling": 0.0, "overhead_items": 0.0, "surcharge_material": 0.0, "surcharge_production": 0.0, "surcharge_mgmt": 0.0})
+        procs = []
+        for sb in by_part.get(p["id"], []):
+            if sb["pending_delete"]:
+                continue
+            v = calc.f(sb["quantity"], 1) * calc.f(sb["costs"]) * q
+            c = sb.get("calc") or {}
+            if c.get("mode") == "surcharge":
+                row["surcharge_" + c.get("layer", "mgmt")] = row.get("surcharge_" + c.get("layer", "mgmt"), 0.0) + v
+            elif sb["type"] in ("m", "f"):
+                row["material"] += v
+            elif sb["type"] == "p":
+                row["manufacturing"] += v
+                procs.append(sb)
+            elif sb["type"] == "t":
+                row["tooling"] += v
+            else:
+                row["overhead_items"] += v
+        if p["makebuy"] == "m" and procs:
+            hit = {}
+            for sb in procs:
+                for rx, nm, cr, er in calc.PROCESS_RANGES:
+                    if rx.search(calc._stext(sb)):
+                        hit[nm] = (cr, er)
+                        break
+            if len(hit) == 1:
+                nm, (cr, er) = next(iter(hit.items()))
+                cp = sum(calc.f(x["quantity"], 1) * calc.f(x["costs"]) for x in procs)
+                ep = sum(calc.f(x["quantity"], 1) * calc.f(x["emissions"]) for x in procs)
+                f_ = fams.setdefault(nm, {"name": nm, "parts": 0, "cost": [], "em": [], "ref_cost": cr, "ref_em": er})
+                f_["parts"] += 1
+                f_["cost"].append(cp)
+                f_["em"].append(ep)
+    families = [{"name": f_["name"], "parts": f_["parts"], "cost_min": min(f_["cost"]), "cost_max": max(f_["cost"]), "em_min": min(f_["em"]), "em_max": max(f_["em"]),
+                 "ref_cost": f_["ref_cost"], "ref_em": f_["ref_em"]} for f_ in sorted(fams.values(), key=lambda x: x["name"])]
+    return {"project": proj, "library": lib, "stats": {"by_system": by_sys, "families": families}, "factors": sorted(used_factors.values(), key=lambda x: (x["source"] or "", x["name"] or "")),
             "used_rates": sorted(used_rates), "used_materials": sorted(mats_used), "used_chains": sorted(chains_used) or None, "summary": s, "meta": factor_meta()}
 
 
