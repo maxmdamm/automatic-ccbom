@@ -102,13 +102,16 @@ export const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeo
 
 let toastTimer;
 export function toast(msg, err = false, action) {
-  document.querySelectorAll('.toast').forEach((t) => t.remove());
-  const t = h('div', { class: 'toast' + (err ? ' err' : ''), role: 'status' }, h('span', null, tr(msg)),
+  let box = document.querySelector('.toasts');
+  if (!box) { box = h('div', { class: 'toasts', 'aria-live': 'polite' }); document.body.append(box); }
+  while (box.children.length >= 3) box.firstChild.remove(); // newest on top, at most three
+  const mark = err ? null : svg('<svg class="tick" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5" class="ring"/><path d="M7.5 12.5l3 3 6-6.5" class="chk"/></svg>');
+  const t = h('div', { class: 'toast' + (err ? ' err' : ''), role: 'status' }, mark, h('span', null, tr(msg)),
     action ? h('button', { onclick: () => { action.fn(); t.remove(); } }, action.label) : null);
-  document.body.append(t);
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.remove(), action ? 7000 : 3500);
+  box.append(t);
+  setTimeout(() => t.remove(), action ? 7000 : 3500);
 }
+function svg(markup) { const d = document.createElement('div'); d.innerHTML = markup; return d.firstChild; }
 
 export function modal({ title, body, footer, width, onClose }) {
   const close = () => { wrap.remove(); scrim.remove(); document.removeEventListener('keydown', key); onClose && onClose(); };

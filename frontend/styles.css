@@ -417,3 +417,25 @@ button.typechip:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Part is being edited by someone else: view only (the server enforces this as well, HTTP 423) */
 .drawer.ro :is(input, select, textarea, button:not(.keep), .subrow, .gallery) { pointer-events: none; opacity: .6; }
+
+/* ---- motion details (all switched off for prefers-reduced-motion) ---- */
+/* avatar fan-out: the stack opens on hover */
+.avstack .av { transition: margin-left .22s cubic-bezier(.2,.8,.2,1), transform .22s cubic-bezier(.2,.8,.2,1); }
+.avstack:hover .av + .av { margin-left: 4px; }
+.avstack:hover .av { transform: translateY(-1px); }
+/* toast stack: newest in front, older ones peek out behind */
+.toasts { position: fixed; bottom: 20px; right: 20px; z-index: 60; display: flex; flex-direction: column-reverse; align-items: flex-end; pointer-events: none; }
+.toasts .toast { position: relative; right: auto; bottom: auto; pointer-events: auto; transform-origin: bottom right; animation: toastIn .28s cubic-bezier(.2,.8,.2,1); transition: transform .25s, opacity .25s; }
+.toasts .toast:nth-last-child(n+2) { transform: translateY(8px) scale(.96); opacity: .8; margin-bottom: -34px; z-index: -1; }
+.toasts .toast:nth-last-child(n+3) { transform: translateY(16px) scale(.92); opacity: .55; }
+@keyframes toastIn { from { transform: translateY(16px) scale(.96); opacity: 0; } }
+/* drawn checkmark in success toasts */
+.toast .tick { flex: none; color: #4fd08a; }
+.toast .tick .ring { stroke-dasharray: 60; stroke-dashoffset: 60; animation: draw .45s ease-out forwards; }
+.toast .tick .chk { stroke-dasharray: 20; stroke-dashoffset: 20; animation: draw .3s .3s ease-out forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+/* dark-mode wipe: the page itself does not cross-fade, the new theme is revealed by the circle */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+@media (prefers-reduced-motion: reduce) {
+  .avstack .av, .toasts .toast, .toast .tick .ring, .toast .tick .chk { transition: none; animation: none; stroke-dashoffset: 0; }
+}

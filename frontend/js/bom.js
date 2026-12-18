@@ -1,3 +1,4 @@
+import { odometer, decode, collapseRow } from './fx.js';
 import { state, h, api, icon, eur, kg, n, num, pageHead, modal, confirmBox, field, inp, sel, toast, mbTag, statusTag, STATUS, sevTag, debounce, load, save, go } from './core.js';
 import { factorPicker } from './factorpicker.js';
 import { setWhere, stackFor, others } from './presence.js';
@@ -368,6 +369,7 @@ export async function openPart(id) {
     el.classList.toggle('ro', !!lockedBy);
     if (lockedBy) el.append(h('div', { class: 'note', style: { margin: '0 20px' } }, h('b', null, `${lockedBy} bearbeitet dieses Part gerade.`), ' Du siehst den aktuellen Stand, kannst aber nichts ändern. Schließe das Fenster und öffne das Part später erneut.'));
     drawLive();
+    decode(el.querySelector('.title .mono'));
     const body = h('div', { class: 'body' });
     el.append(body);
     // totals
@@ -376,6 +378,8 @@ export async function openPart(id) {
       h('div', null, h('span', { class: 'label' }, `Kosten × ${n(p.quantity)}`), h('span', { class: 'v' }, eur(p.cost))),
       h('div', null, h('span', { class: 'label' }, 'CO2e je Stück'), h('span', { class: 'v' }, kg(p.em_unit, 3), h('small', { class: 'mut' }, ' kg'))),
       h('div', null, h('span', { class: 'label' }, `CO2e × ${n(p.quantity)}`), h('span', { class: 'v' }, kg(p.em, 3), h('small', { class: 'mut' }, ' kg')))));
+
+    body.querySelectorAll('.totals .v').forEach((v, i) => odometer(v, 650, `p${p.id}:${i}`));
 
     // issues
     if (!p.in_scope) body.append(h('div', { class: 'note' }, h('b', null, 'Nicht gefordert:'), ' ', 'Dieses System muss 2027 nicht eingereicht werden (S 3.4.6). Das Part wird deshalb nicht geprüft.'));
@@ -408,7 +412,7 @@ export async function openPart(id) {
             h('td', { class: 'num' }, kg(s.emissions, 4)),
             h('td', { style: { whiteSpace: 'nowrap', textAlign: 'right' } },
               s.pending_delete ? h('button', { class: 'iconbtn', title: 'Zurücknehmen', onclick: async (e) => { e.stopPropagation(); dirty = true; render(await api(`/subparts/${s.id}?undo=1`, { method: 'DELETE' })); } }, icon('undo'))
-                : h('button', { class: 'iconbtn', title: 'Löschen', 'aria-label': 'Subpart löschen', onclick: async (e) => { e.stopPropagation(); dirty = true; render(await api(`/subparts/${s.id}`, { method: 'DELETE' })); } }, icon('trash')))))))) : null));
+                : h('button', { class: 'iconbtn', title: 'Löschen', 'aria-label': 'Subpart löschen', onclick: async (e) => { e.stopPropagation(); const row = e.target.closest('tr'); const req = api(`/subparts/${s.id}`, { method: 'DELETE' }); await collapseRow(row); dirty = true; render(await req); } }, icon('trash')))))))) : null));
     }
 
     // part fields

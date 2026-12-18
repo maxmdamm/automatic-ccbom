@@ -1,3 +1,4 @@
+import { themeWipe } from './fx.js';
 import { state, h, api, icon, save, load, modal, field, inp, toast, go, tr, loc, LANG, setLang, avatar } from './core.js';
 import { renderDashboard } from './dashboard.js';
 import { renderBom, openPart, refreshBom } from './bom.js';
@@ -66,7 +67,7 @@ function shell() {
       h('div', { class: 'row' },
         h('div', { class: 'langseg', role: 'group', 'aria-label': 'Sprache' }, [['de', 'DE'], ['en', 'EN']].map(([k, l]) =>
           h('button', { class: LANG === k ? 'on' : '', 'aria-pressed': String(LANG === k), onclick: () => { if (LANG !== k) setLang(k); } }, l))),
-        h('button', { onclick: () => { const cur = document.documentElement.getAttribute('data-theme'); const isDark = cur ? cur === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; save('ccbom.theme', isDark ? 'light' : 'dark'); theme(); if ((location.hash || '').startsWith('#diagramme')) route(); } }, 'Hell / Dunkel'),
+        h('button', { onclick: (ev) => { const cur = document.documentElement.getAttribute('data-theme'); const isDark = cur ? cur === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; save('ccbom.theme', isDark ? 'light' : 'dark'); themeWipe(theme, ev); if ((location.hash || '').startsWith('#diagramme')) route(); } }, 'Hell / Dunkel'),
         h('span', { id: 'factorinfo', style: { marginLeft: 'auto' } }))));
   const main = h('main', { class: 'main', id: 'main' });
   root.append(h('div', { class: 'shell' }, side, main));
