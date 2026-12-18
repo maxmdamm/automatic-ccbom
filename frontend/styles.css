@@ -72,7 +72,7 @@ p { margin: 0; }
 .shell { display: grid; grid-template-columns: var(--side) 1fr; min-height: 100%; }
 .side { background: var(--c950); color: var(--t100); display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--c700); }
 .side .brand { padding: 22px 20px 18px; display: grid; gap: 10px; border-bottom: 1px solid var(--c700); }
-.side .brand img { width: 132px; height: auto; display: block; }
+.side .brand img { width: 160px; height: auto; display: block; }
 .side .brand .label { color: var(--t400); }
 .proj { padding: 14px 16px; border-bottom: 1px solid var(--c700); display: grid; gap: 6px; }
 .proj select { width: 100%; background: var(--c900); border: 1px solid var(--c700); color: var(--t100); padding: 8px 10px; border-radius: 0; }
