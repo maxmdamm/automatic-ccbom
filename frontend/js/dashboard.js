@@ -1,7 +1,39 @@
-import { state, h, api, eur, eur0, kg, pct, pageHead, icon, go, mbTag } from './core.js';
+import { load, save, state, h, api, eur, eur0, kg, pct, pageHead, icon, go, mbTag } from './core.js';
 import { renderTargetsCard } from './targets.js';
 
 const TYPE_NAMES = { m: 'Material', p: 'Prozesse', f: 'Fastener', t: 'Tooling', o: 'Overhead' };
+
+
+// FSG decision tree "bought part or make part" (S 3.5.8 / S 3.5.9), always visible on the start page.
+function decisionCard() {
+  const box = (x, y, w, hh, lines) => `<rect class="dbox" x="${x}" y="${y}" width="${w}" height="${hh}" rx="14"/>` +
+    lines.map((t, i) => `<text x="${x + w / 2}" y="${y + hh / 2 + (i - (lines.length - 1) / 2) * 19 + 5}" text-anchor="middle">${t}</text>`).join('');
+  const arrow = (x1, y1, x2, y2, c) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${c}" stroke-width="3" marker-end="url(#ar-${c})"/>`;
+  const svg = `<svg viewBox="0 0 880 410" role="img" aria-label="Entscheidungsbaum Bought Part oder Make Part">
+    <defs>${['yes', 'no'].map((c) => `<marker id="ar-${c}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="${c}"/></marker>`).join('')}</defs>
+    ${arrow(405, 82, 275, 146, 'yes')}<text class="lbl" x="300" y="106" text-anchor="middle">Yes!</text>
+    ${arrow(505, 82, 690, 146, 'no')}<text class="lbl" x="640" y="106" text-anchor="middle">No!</text>
+    ${arrow(195, 222, 150, 286, 'yes')}<text class="lbl" x="150" y="254" text-anchor="middle">Yes!</text>
+    ${arrow(265, 222, 430, 286, 'no')}<text class="lbl" x="380" y="254" text-anchor="middle">No!</text>
+    ${arrow(740, 232, 740, 286, 'no')}
+    ${box(330, 8, 250, 72, ['Do you use a bought', 'part from a catalogue?'])}
+    ${box(110, 150, 240, 70, ['Do you modify it?'])}
+    ${box(640, 150, 200, 80, ['That is a', 'make part!'])}
+    ${box(20, 290, 300, 110, ['List the bought part as', 'material (no CO₂) and add', 'the required fasteners,', 'processes, etc. (S3.5.9)'])}
+    ${box(340, 290, 280, 110, ['List the bought part as', 'material (no CO₂) and add', 'the required fasteners', '(S3.5.8)'])}
+    ${box(640, 290, 200, 64, ['Calculate', 'everything'])}
+  </svg>`;
+  const wrap = h('div', { class: 'decision' });
+  wrap.innerHTML = svg;
+  let open = load('ccbom.decision', true);
+  const card = h('div', { class: 'card', style: { marginBottom: 'var(--gap)' } });
+  const btn = h('button', { class: 'btn sm ghost', 'aria-expanded': String(open) });
+  const sync = () => { wrap.hidden = !open; btn.textContent = open ? 'Einklappen' : 'Ausklappen'; btn.setAttribute('aria-expanded', String(open)); };
+  btn.onclick = () => { open = !open; save('ccbom.decision', open); sync(); };
+  sync();
+  card.append(h('header', null, h('h2', null, 'Entscheidung: Bought Part oder Make Part'), h('span', { class: 'mut' }, 'Quelle: FSG-Regelwerk'), btn), wrap);
+  return card;
+}
 
 export async function renderDashboard(page) {
   const s = await api(`/projects/${state.pid}/summary`);
@@ -14,11 +46,13 @@ export async function renderDashboard(page) {
   ]));
 
   if (!s.total.parts) {
+    page.append(decisionCard());
     page.append(h('div', { class: 'card empty' }, h('h3', null, 'Noch keine Parts'),
       h('p', null, 'Importiere den Snapshot von der Wettbewerbs-Website, dann erscheinen hier Kosten, CO2e und offene Punkte.'),
       h('a', { class: 'btn primary', href: '#upload' }, icon('upload'), 'Snapshot importieren')));
     return;
   }
+  page.append(decisionCard());
   const req = s.systems.filter((x) => x.required);
   const reqCost = req.reduce((a, x) => a + x.cost, 0), reqEm = req.reduce((a, x) => a + x.em, 0);
   const reqParts = req.reduce((a, x) => a + x.parts, 0), reqDone = req.reduce((a, x) => a + x.complete, 0);

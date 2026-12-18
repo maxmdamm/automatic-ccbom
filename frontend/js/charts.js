@@ -11,7 +11,7 @@ const CAT_LIGHT = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4'];
 const CAT_DARK = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181'];
 const SVGNS = 'http://www.w3.org/2000/svg';
 
-let ui = load('ccbom.charts', { metric: 'em', scope: 'required', view: 'sankey' });
+let ui = Object.assign({ metric: 'em', scope: 'required', view: 'sankey', split: 'median' }, load('ccbom.charts', {}));
 const keep = () => save('ccbom.charts', ui);
 
 function isDark() {
@@ -68,9 +68,10 @@ export async function renderCharts(page) {
   const reload = async () => { page.innerHTML = ''; await renderCharts(page); };
   const chartHost = h('div', { class: 'card chartcard' });
   host.append(h('div', { class: 'toolbar' },
-    seg('view', [['sankey', 'Sankey'], ['treemap', 'Hot-Spots'], ['heatmap', 'Heatmap'], ['3d', '3D-Modell']]),
+    seg('view', [['sankey', 'Sankey'], ['treemap', 'Hot-Spots'], ['heatmap', 'Heatmap'], ['matrix', 'Make/Buy-Matrix'], ['3d', '3D-Modell']]),
     seg('metric', [['em', 'CO2e'], ['cost', 'Kosten']]),
     seg('scope', [['required', `Pflicht-Systeme (${data.required.join(' + ')})`], ['all', 'Alle Systeme']], reload),
+    seg('split', [['median', 'Grenze: Median'], ['mean', 'Grenze: Mittelwert']]),
     h('span', { style: { flex: 1 } }),
     h('button', { class: 'btn sm', onclick: () => exportChart('png') }, icon('download'), 'PNG'),
     h('button', { class: 'btn sm', onclick: () => exportChart('svg') }, icon('download'), 'SVG')),
@@ -80,14 +81,17 @@ export async function renderCharts(page) {
     hideTip();
     host.querySelectorAll('.seg').forEach((sg) => sg.querySelectorAll('button').forEach((b) => b.classList.remove('on')));
     // re-mark active buttons
-    const marks = { view: ui.view, metric: ui.metric, scope: ui.scope };
+    const marks = { view: ui.view, metric: ui.metric, scope: ui.scope, split: ui.split };
     const segs = host.querySelectorAll('.toolbar .seg');
-    [['view', ['sankey', 'treemap', 'heatmap', '3d']], ['metric', ['em', 'cost']], ['scope', ['required', 'all']]].forEach(([k, vals], i) => {
+    [['view', ['sankey', 'treemap', 'heatmap', 'matrix', '3d']], ['metric', ['em', 'cost']], ['scope', ['required', 'all']], ['split', ['median', 'mean']]].forEach(([k, vals], i) => {
       segs[i].querySelectorAll('button').forEach((b, j) => { const on = vals[j] === marks[k]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     });
     chartHost.innerHTML = '';
     segs[2].hidden = ui.view === '3d';
+    segs[1].hidden = ui.view === 'matrix'; // the matrix always shows both cost and CO2e
+    segs[3].hidden = ui.view !== 'matrix';
     if (ui.view === '3d') { render3d(chartHost, { metric: ui.metric }); return; }
+    if (ui.view === 'matrix') { renderMatrix(chartHost, data.parts.filter((p) => p.cost > 0 && p.em > 0), data.parts.filter((p) => p.cost > 0 && !(p.em > 0)).length); return; }
     const parts = data.parts.filter((p) => val(p) > 0);
     const total = parts.reduce((a, p) => a + val(p), 0);
     if (!parts.length) {
@@ -286,6 +290,78 @@ function heatmap(parts, W) {
     svg.append(el('text', { x: W - 8, y: y + cellH / 2, 'text-anchor': 'end', 'dominant-baseline': 'middle', fill: c.ink, 'font-size': 11.5, 'font-family': c.mono }, ui.metric === 'em' ? kg(r.v, 1) : eur0(r.v)));
   });
   return svg;
+}
+
+// ---------- make/buy matrix: CO2e vs. production cost, split into four fields
+const QUAD = {
+  critical: { name: 'Kritisch, optimieren', hint: 'Redesign oder Outsourcing', color: '#D85A30', tint: 'rgba(250,236,231,.6)' },
+  buy: { name: 'Buy empfohlen', hint: 'Eigenfertigung vermeiden', color: '#534AB7', tint: 'rgba(238,237,254,.6)' },
+  make: { name: 'Make bevorzugt', hint: 'Eigenfertigung lohnt sich', color: '#3B6D11', tint: 'rgba(234,243,222,.5)' },
+  either: { name: 'Make oder Buy', hint: 'Weitere Kriterien prüfen', color: '#0F6E56', tint: 'rgba(225,245,238,.5)' },
+};
+function quadOf(p, cx, ce) {
+  const hiC = p.cost >= cx, hiE = p.em > 0 && p.em >= ce;
+  return hiE ? (hiC ? 'critical' : 'buy') : (hiC ? 'make' : 'either');
+}
+function renderMatrix(host, parts, skipped = 0) {
+  if (!parts.length) { host.append(h('div', { class: 'empty' }, h('h3', null, 'Noch nichts einzuordnen'), h('p', null, 'Die Matrix nimmt nur Parts auf, die Kosten und CO2e haben. Bought Parts tragen nach S 3.4.11 kein CO2e und fehlen deshalb.'))); return; }
+  const pick = (a) => { const v = a.slice().sort((x, y) => x - y); return ui.split === 'mean' ? v.reduce((s, x) => s + x, 0) / v.length : (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2); };
+  const cx = pick(parts.map((p) => p.cost)), ce = pick(parts.map((p) => p.em));
+  const c = palette();
+  const W = 860, H = 560, L = 70, R = 24, T = 20, B = 52, pw = W - L - R, ph = H - T - B;
+  // log scales (costs and CO2e span several orders of magnitude); zero CO2e is placed on the floor line
+  const minC = Math.min(...parts.map((p) => p.cost)), maxC = Math.max(...parts.map((p) => p.cost));
+  const pe = parts.filter((p) => p.em > 0).map((p) => p.em);
+  const minE = pe.length ? Math.min(...pe) : 1, maxE = pe.length ? Math.max(...pe) : 10;
+  const lg = (v, lo, hi) => { const a = Math.log10(Math.max(lo, 1e-9)), b = Math.log10(Math.max(hi, lo * 1.0001)); return (Math.log10(Math.max(v, lo)) - a) / (b - a || 1); };
+  const padC = Math.pow(maxC / minC || 1, 0.06), padE = Math.pow(maxE / minE || 1, 0.1);
+  const loC = minC / padC, hiC2 = maxC * padC, loE = minE / padE / 1.6, hiE2 = maxE * padE;
+  const X = (v) => L + lg(v, loC, hiC2) * pw, Y = (v) => T + ph - (v > 0 ? lg(v, loE, hiE2) : 0) * ph;
+  const maxMass = Math.max(...parts.map((p) => p.mass || 0), 0);
+  const rad = (p) => (maxMass > 0 && p.mass > 0 ? 3.5 + Math.sqrt(p.mass / maxMass) * 9 : 3.5);
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': tr('Make/Buy-Matrix'), style: `font-family:${c.font};max-width:${W}px` });
+  svg.append(el('rect', { x: 0, y: 0, width: W, height: H, fill: c.surf }));
+  const xs = X(cx), ys = Y(ce);
+  const dark = c.dark;
+  const field = (x0, y0, x1, y1, q) => svg.append(el('rect', { x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: QUAD[q].color, 'fill-opacity': dark ? 0.16 : 0.1 }));
+  field(L, T, xs, ys, 'buy'); field(xs, T, L + pw, ys, 'critical'); field(L, ys, xs, T + ph, 'either'); field(xs, ys, L + pw, T + ph, 'make');
+  svg.append(el('path', { d: `M${L} ${ys}H${L + pw}M${xs} ${T}V${T + ph}`, stroke: c.mut, 'stroke-dasharray': '5 3', fill: 'none' }));
+  svg.append(el('path', { d: `M${L} ${T}V${T + ph}H${L + pw}`, stroke: c.ink2, 'stroke-width': 1.5, fill: 'none' }));
+  const label = (x, y, anchor, q) => { svg.append(el('text', { x, y, 'text-anchor': anchor, fill: QUAD[q].color, 'font-size': 12.5, 'font-weight': 700 }, tr(QUAD[q].name)));
+    svg.append(el('text', { x, y: y + 14, 'text-anchor': anchor, fill: c.mut, 'font-size': 10.5 }, tr(QUAD[q].hint))); };
+  label(L + 10, T + 18, 'start', 'buy'); label(L + pw - 10, T + 18, 'end', 'critical'); label(L + 10, T + ph - 24, 'start', 'either'); label(L + pw - 10, T + ph - 24, 'end', 'make');
+  svg.append(el('text', { x: L + pw / 2, y: H - 14, 'text-anchor': 'middle', fill: c.ink, 'font-size': 12.5, 'font-weight': 700 }, tr('Produktionskosten (log.)')));
+  svg.append(el('text', { x: L - 8, y: T + 10, 'text-anchor': 'end', fill: c.mut, 'font-size': 10.5 }, tr('hoch')));
+  svg.append(el('text', { x: L + 4, y: H - B + 16, fill: c.mut, 'font-size': 10.5 }, tr('niedrig')));
+  svg.append(el('text', { x: L + pw, y: H - B + 16, 'text-anchor': 'end', fill: c.mut, 'font-size': 10.5 }, tr('hoch')));
+  svg.append(el('text', { transform: `translate(18 ${T + ph / 2}) rotate(-90)`, 'text-anchor': 'middle', fill: c.ink, 'font-size': 12.5, 'font-weight': 700 }, tr('CO₂e-Emissionen (log.)')));
+  svg.append(el('text', { x: xs + 4, y: T + ph - 6, fill: c.mut, 'font-size': 10 }, `${eur(cx)}`));
+  svg.append(el('text', { x: L + pw - 4, y: ys - 4, 'text-anchor': 'end', fill: c.mut, 'font-size': 10 }, `${kg(ce, 2)} kg`));
+  const sorted = parts.slice().sort((a, b) => (b.mass || 0) - (a.mass || 0)); // small dots on top
+  const counts = { critical: 0, buy: 0, make: 0, either: 0 };
+  for (const p of sorted) {
+    const q = quadOf(p, cx, ce); counts[q]++;
+    const dot = el('circle', { cx: X(p.cost), cy: Y(p.em), r: rad(p), fill: QUAD[q].color, 'fill-opacity': 0.8, stroke: p.makebuy === 'b' ? c.ink : c.surf, 'stroke-width': p.makebuy === 'b' ? 1.6 : 1, style: 'cursor:pointer' });
+    hover(dot, () => [h('b', null, p.part), h('div', { class: 'mut' }, `${p.part_no || tr('neu')} · ${p.system} · ${tr(p.makebuy === 'b' ? 'Buy' : 'Make')}`),
+      h('div', null, `${eur(p.cost)} · ${kg(p.em, 2)} kg CO2e${p.mass ? ' · ' + kg(p.mass, 2) + ' kg' : ''}`), h('div', { style: { color: QUAD[q].color, fontWeight: 600 } }, tr(QUAD[q].name))]);
+    dot.addEventListener('click', () => window.dispatchEvent(new CustomEvent('ccbom:part', { detail: p.id })));
+    svg.append(dot);
+  }
+  host.append(h('header', null, h('h2', null, tr('Make/Buy-Matrix: CO2e gegen Produktionskosten')), h('span', { class: 'mono mut' }, `${parts.length} Parts`)));
+  const box = h('div', { class: 'chartbox' }); box.append(svg); host.append(box);
+  // legend + counts
+  host.append(h('div', { class: 'qleg' }, Object.keys(QUAD).map((q) => h('div', { class: 'qi' }, h('i', { style: { background: QUAD[q].color } }), h('b', null, tr(QUAD[q].name)), h('span', { class: 'mut' }, ` ${counts[q]} Parts · ${tr(QUAD[q].hint)}`)))));
+  host.append(h('p', { class: 'mut', style: { fontSize: '12px', margin: '6px 4px 0' } },
+    `${tr('Die Grenzen sind der')} ${ui.split === 'mean' ? tr('Mittelwert') : tr('Median')} ${tr('aller angezeigten Parts. Punktgröße = Masse der Material-Subparts, dicker dunkler Rand = bereits Buy. Nur Parts mit Kosten und CO2e werden eingeordnet.')}${skipped ? ' ' + skipped + ' ' + tr('Parts ohne CO2e (Bought Parts nach S 3.4.11 oder noch nicht gefüllt) fehlen deshalb.') : ''} ${tr('Die Matrix ist eine Orientierung, keine Entscheidung.')}`));
+  // table: parts that sit in a field that disagrees with their current make/buy status, plus the critical ones
+  const rec = (p) => { const q = quadOf(p, cx, ce); return { p, q }; };
+  const rows = parts.map(rec).filter(({ p, q }) => q === 'critical' || (q === 'buy' && p.makebuy !== 'b') || (q === 'make' && p.makebuy === 'b')).sort((a, b) => (b.p.cost + b.p.em) - (a.p.cost + a.p.em)).slice(0, 30);
+  host.append(h('details', { class: 'charttable', open: rows.length ? '' : null }, h('summary', null, tr('Prüfen: Parts, deren Feld nicht zur aktuellen Einstufung passt')),
+    h('div', { class: 'tablewrap', style: { marginTop: '10px' } }, rows.length ? h('table', { class: 't' },
+      h('thead', null, h('tr', null, h('th', null, 'Part-Nr.'), h('th', null, 'Part'), h('th', null, 'Jetzt'), h('th', null, 'Matrix sagt'), h('th', { class: 'num' }, 'Kosten'), h('th', { class: 'num' }, 'CO2e kg'))),
+      h('tbody', null, rows.map(({ p, q }) => h('tr', { class: 'click', onclick: () => window.dispatchEvent(new CustomEvent('ccbom:part', { detail: p.id })) },
+        h('td', { class: 'mono', style: { fontSize: '12px' } }, p.part_no || 'neu'), h('td', { class: 'wrap' }, p.part), h('td', null, p.makebuy === 'b' ? 'Buy' : 'Make'),
+        h('td', { style: { color: QUAD[q].color, fontWeight: 600 } }, tr(QUAD[q].name)), h('td', { class: 'num' }, eur(p.cost)), h('td', { class: 'num' }, kg(p.em, 2)))))) : h('p', { class: 'mut' }, tr('Keine Abweichungen.')))));
 }
 
 // ---------- table view (accessibility + exact numbers)

@@ -363,14 +363,17 @@ def analytics(pid: int, scope: str = "required"):
             continue
         q = calc.f(p["quantity"], 1)
         split = {k: {"cost": 0.0, "em": 0.0} for k in calc.TYPES}
+        mass = 0.0  # kg per vehicle, from material calculators (dot size in the make/buy matrix)
         for sb in by_part.get(p["id"], []):
             if sb["pending_delete"] or sb["type"] not in split:
                 continue
+            if sb["type"] == "m":
+                mass += calc.f(sb["quantity"], 1) * calc.f((sb.get("calc") or {}).get("mass")) * q
             split[sb["type"]]["cost"] += calc.f(sb["quantity"], 1) * calc.f(sb["costs"]) * q
             split[sb["type"]]["em"] += calc.f(sb["quantity"], 1) * calc.f(sb["emissions"]) * q
         out.append({"id": p["id"], "part_no": p["part_no"], "part_no_custom": p.get("part_no_custom"), "part": p["part"], "makebuy": p["makebuy"], "quantity": q,
                     "system": a.get("system") or "?", "assembly": a.get("assembly") or "", "sub_assembly": a.get("sub_assembly") or "",
-                    "split": split, "cost": sum(v["cost"] for v in split.values()), "em": sum(v["em"] for v in split.values())})
+                    "split": split, "mass": round(mass, 4), "cost": sum(v["cost"] for v in split.values()), "em": sum(v["em"] for v in split.values())})
     return {"parts": out, "required": req, "systems": calc.SYSTEMS}
 
 
