@@ -54,7 +54,7 @@ function shell() {
   h('option', { value: '__new' }, '+ Neues CCBOM …'));
   const userIn = h('input', { value: state.user, placeholder: 'Dein Name', 'aria-label': 'Dein Name', onchange: (e) => { state.user = e.target.value.trim(); save('ccbom.user', state.user); setWhere({}); toast('Gespeichert. Änderungen laufen jetzt unter deinem Namen.'); } });
   const side = h('aside', { class: 'side' },
-    h('div', { class: 'brand' }, h('img', { src: '/static/assets/logo-white.svg', alt: 'Lions Racing Team' }), h('div', { class: 'label' }, 'Cost & Manufacturing')),
+    h('div', { class: 'brand' }, h('img', { src: '/static/assets/ccbom-logo-white.svg', alt: 'CCBOM · Lions Racing Team' }), h('div', { class: 'label' }, 'Cost & Manufacturing')),
     h('div', { class: 'proj' }, h('div', { class: 'label', style: { color: 'var(--t400)' } }, 'CCBOM'), state.projects.length ? projSel : null),
     nav,
     onlineList(),
