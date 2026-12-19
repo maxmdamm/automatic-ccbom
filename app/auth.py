@@ -28,6 +28,9 @@ Configuration (environment variables):
                        The name shows up in the changelog, the edit lock and "online", so use
                        e.g. "Max (KI)". Tokens need at least 24 characters. Send as header
                        "Authorization: Bearer <token>".
+                       Tokens may only use GET, HEAD, OPTIONS, POST and PATCH. DELETE, PUT and
+                       every other method get 403 on the server, so a token can never delete or
+                       replace things, whatever the client promises. Logged-in people are not limited.
 """
 import base64
 import hmac
@@ -71,6 +74,8 @@ def _parse_tokens(raw):
 
 
 API_TOKENS = _parse_tokens(os.environ.get("CCBOM_API_TOKENS", ""))
+
+API_TOKEN_METHODS = ("GET", "HEAD", "OPTIONS", "POST", "PATCH")
 
 PUBLIC_PATHS = {"/healthz"}
 router = APIRouter()
@@ -244,6 +249,9 @@ async def gate(request: Request, call_next):
         return await call_next(request)
     api = api_user(request) if path.startswith("/api/") else None
     if api:  # token of the MCP server: no session, no browser origin check
+        if request.method not in API_TOKEN_METHODS:
+            return JSONResponse({"detail": f"Mit einem API-Token ist {request.method} nicht erlaubt (nur lesen, anlegen und ändern, kein Löschen)."},
+                                status_code=403, headers={"Allow": ", ".join(API_TOKEN_METHODS)})
         request.state.api_user = api
         return await call_next(request)
     if not request.session.get("user"):
